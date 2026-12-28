@@ -1,0 +1,102 @@
+// Room data: decoding broadcasts, alerts and history. No hardware code.
+#pragma once
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+#include "config.h"
+
+// Must match Payload in RoomSensor.ino (little-endian, 21 bytes).
+struct __attribute__((packed)) Payload {
+  uint8_t magic0, magic1, version, room;
+  uint16_t sequence;
+  int16_t temperature;     // 0.01 F
+  uint16_t humidity;       // 0.01 %
+  uint16_t pressure;       // 0.1 hPa
+  uint16_t light;
+  uint16_t soundAverage;   // 0.1 dB, relative
+  uint16_t soundPeak;      // 0.1 dB, relative
+  uint16_t vibration;      // 0.001 g
+  uint8_t motion;          // 0 no, 1 yes, 255 no PIR fitted
+};
+static_assert(sizeof(Payload) == 21, "Payload must match the Nano sketch");
+
+constexpr uint8_t NO_PIR = 255;
+
+enum class Status { Waiting, Ok, TooCold, TooHot, TooHumid, Silent };
+
+struct Room {
+  bool heard = false;
+  uint32_t lastHeardMs = 0;
+  int rssi = 0;
+  float temperatureF = 0, humidity = 0, pressureHpa = 0;
+  float soundAverage = 0, soundPeak = 0, vibrationG = 0;
+  uint16_t light = 0;
+  uint8_t motion = NO_PIR;
+
+  float history[HISTORY_POINTS];   // NAN = no data at that time
+  int historyCount = 0;
+  int historyNext = 0;
+
+  // i = 0 is the oldest point.
+  float historyAt(int i) const {
+    int start = (historyNext - historyCount + HISTORY_POINTS) % HISTORY_POINTS;
+    return history[(start + i) % HISTORY_POINTS];
+  }
+  void addHistory(float value) {
+    history[historyNext] = value;
+    historyNext = (historyNext + 1) % HISTORY_POINTS;
+    if (historyCount < HISTORY_POINTS) historyCount++;
+  }
+};
+
+// Relative humidity reads low when the sensor is warmer than the room.
+inline float correctHumidity(float humidity, float measuredF, float actualF) {
+  auto saturation = [](float f) {   // Magnus formula
+    float c = (f - 32) * 5 / 9;
+    return expf(17.62f * c / (243.12f + c));
+  };
+  float corrected = humidity * saturation(measuredF) / saturation(actualF);
+  return corrected > 100 ? 100 : corrected;
+}
+
+// `data` is the advertisement's manufacturer data, company ID included.
+inline bool decode(const uint8_t* data, size_t length, Payload& out) {
+  if (length != 2 + sizeof(Payload)) return false;
+  if (data[0] != 0xFF || data[1] != 0xFF) return false;
+  memcpy(&out, data + 2, sizeof(out));
+  return out.magic0 == 'R' && out.magic1 == 'S' && out.version == 2 &&
+         out.room < ROOM_COUNT;
+}
+
+inline void updateRoom(Room& room, const Payload& p, int rssi, uint32_t now) {
+  float measured = p.temperature / 100.0f;
+  room.temperatureF = measured + ROOMS[p.room].tempOffsetF;
+  room.humidity = correctHumidity(p.humidity / 100.0f, measured, room.temperatureF);
+  room.pressureHpa = p.pressure / 10.0f;
+  room.light = p.light;
+  room.soundAverage = p.soundAverage / 10.0f;
+  room.soundPeak = p.soundPeak / 10.0f;
+  room.vibrationG = p.vibration / 1000.0f;
+  room.motion = p.motion;
+  room.rssi = rssi;
+  room.lastHeardMs = now;
+  room.heard = true;
+}
+
+inline Status statusOf(const Room& room, const RoomConfig& config, uint32_t now) {
+  if (!room.heard) return Status::Waiting;
+  if (now - room.lastHeardMs > SILENT_AFTER_MS) return Status::Silent;
+  if (room.temperatureF < config.tooColdF) return Status::TooCold;
+  if (room.temperatureF > config.tooHotF) return Status::TooHot;
+  if (room.humidity > config.tooHumid) return Status::TooHumid;
+  return Status::Ok;
+}
+
+// Call every HISTORY_EVERY_MS. Gaps are recorded so the graph shows them.
+inline void recordHistory(Room& room, const RoomConfig& config, uint32_t now) {
+  Status s = statusOf(room, config, now);
+  if (s == Status::Waiting) return;
+  room.addHistory(s == Status::Silent ? NAN : room.temperatureF);
+}
