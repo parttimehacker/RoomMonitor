@@ -7,7 +7,8 @@
 
 #include "config.h"
 
-// Must match Payload in RoomSensor.ino (little-endian, 21 bytes).
+// Must match Payload in RoomSensorNano.ino and RoomSensorFeather.ino
+// (little-endian, 23 bytes). Version 2 sensors send the first 21 bytes.
 struct __attribute__((packed)) Payload {
   uint8_t magic0, magic1, version, room;
   uint16_t sequence;
@@ -19,8 +20,10 @@ struct __attribute__((packed)) Payload {
   uint16_t soundPeak;      // 0.1 dB, relative
   uint16_t vibration;      // 0.001 g
   uint8_t motion;          // 0 no, 1 yes, 255 no PIR fitted
+  uint16_t batteryMv;      // 0.001 V, 0 = not measured
 };
-static_assert(sizeof(Payload) == 21, "Payload must match the Nano sketch");
+static_assert(sizeof(Payload) == 23, "Payload must match the sensor sketches");
+constexpr size_t V2_SIZE = 21;   // no batteryMv
 
 constexpr uint8_t NO_PIR = 255;
 
@@ -34,6 +37,7 @@ struct Room {
   float soundAverage = 0, soundPeak = 0, vibrationG = 0;
   uint16_t light = 0;
   uint8_t motion = NO_PIR;
+  float batteryV = 0;              // 0 = not measured
 
   float history[HISTORY_POINTS];   // NAN = no data at that time
   int historyCount = 0;
@@ -63,10 +67,13 @@ inline float correctHumidity(float humidity, float measuredF, float actualF) {
 
 // `data` is the advertisement's manufacturer data, company ID included.
 inline bool decode(const uint8_t* data, size_t length, Payload& out) {
-  if (length != 2 + sizeof(Payload)) return false;
+  if (length != 2 + sizeof(Payload) && length != 2 + V2_SIZE) return false;
   if (data[0] != 0xFF || data[1] != 0xFF) return false;
-  memcpy(&out, data + 2, sizeof(out));
-  return out.magic0 == 'R' && out.magic1 == 'S' && out.version == 2 &&
+  size_t size = length - 2;
+  out = Payload{};               // batteryMv stays 0 for version 2
+  memcpy(&out, data + 2, size);
+  return out.magic0 == 'R' && out.magic1 == 'S' &&
+         out.version == (size == V2_SIZE ? 2 : 3) &&
          out.room < ROOM_COUNT;
 }
 
@@ -80,6 +87,7 @@ inline void updateRoom(Room& room, const Payload& p, int rssi, uint32_t now) {
   room.soundPeak = p.soundPeak / 10.0f;
   room.vibrationG = p.vibration / 1000.0f;
   room.motion = p.motion;
+  room.batteryV = p.batteryMv / 1000.0f;
   room.rssi = rssi;
   room.lastHeardMs = now;
   room.heard = true;
@@ -92,6 +100,10 @@ inline Status statusOf(const Room& room, const RoomConfig& config, uint32_t now)
   if (room.temperatureF > config.tooHotF) return Status::TooHot;
   if (room.humidity > config.tooHumid) return Status::TooHumid;
   return Status::Ok;
+}
+
+inline bool batteryLow(const Room& room, const RoomConfig& config) {
+  return room.batteryV > 0 && room.batteryV < config.lowBattery;
 }
 
 // Call every HISTORY_EVERY_MS. Gaps are recorded so the graph shows them.

@@ -74,6 +74,14 @@ inline void temperature(lgfx::LovyanGFX& g, float f, int x, int y, uint32_t colo
   g.drawCircle(right + 8, y + 7, 3, rgb(g, color));
 }
 
+// Nearly empty battery, 22 x 11.
+inline void lowBatteryIcon(lgfx::LovyanGFX& g, int x, int y) {
+  uint32_t color = rgb(g, WARNING);
+  g.drawRect(x, y, 20, 11, color);
+  g.fillRect(x + 20, y + 3, 2, 5, color);
+  g.fillRect(x + 2, y + 2, 4, 7, color);
+}
+
 inline void drawDashboard(lgfx::LovyanGFX& g, const Room* rooms, uint32_t now) {
   g.fillScreen(rgb(g, BACKGROUND));
 
@@ -106,6 +114,7 @@ inline void drawDashboard(lgfx::LovyanGFX& g, const Room* rooms, uint32_t now) {
       continue;
     }
 
+    if (batteryLow(room, ROOMS[i])) lowBatteryIcon(g, x + TILE_W - 31, y + 10);
     temperature(g, room.temperatureF, x + 8, y + 33, quiet ? MUTED : TEXT);
 
     if (status == Status::Silent) {
@@ -195,6 +204,12 @@ inline void drawDetail(lgfx::LovyanGFX& g, const Room& room, const RoomConfig& c
   text(g, s, 10, 88, &fonts::FreeSans9pt7b, TEXT);
   snprintf(s, sizeof(s), "%.1f hPa", room.pressureHpa);
   text(g, s, 10, 110, &fonts::FreeSans9pt7b, TEXT);
+
+  if (room.batteryV > 0) {
+    bool low = batteryLow(room, config);
+    snprintf(s, sizeof(s), low ? "%.2f V low battery" : "%.2f V battery", room.batteryV);
+    text(g, s, 10, 132, &fonts::FreeSans9pt7b, low ? WARNING : TEXT);
+  }
 
   int y = 36;
   auto row = [&](const char* label, const char* value) {

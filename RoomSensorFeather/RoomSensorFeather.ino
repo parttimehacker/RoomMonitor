@@ -29,13 +29,18 @@
 
 const int DIP_PIN_1 = 5;              // switch 1, worth 1
 const int DIP_PIN_2 = 6;              // switch 2, worth 2
-const int PIR_PIN = -1;               // set to 9 if you add a PIR motion sensor
+const int PIR_PIN = 9;               // set to 9 if you add a PIR motion sensor
+
+// Set to PIN_VBAT when a LiPo is plugged into the battery connector. The board
+// has the wiring built in. Leave at -1 with no battery: the reading would be
+// meaningless. While on USB power it shows the charging voltage.
+const int BATTERY_PIN = PIN_VBAT;
 
 const unsigned long UPDATE_MS = 10000;
 const uint16_t COMPANY_ID = 0xFFFF;   // reserved for testing, not for products
 const uint8_t NO_PIR = 255;
 
-// Must match Payload in rooms.h of RoomMonitorCore2 (little-endian, 21 bytes).
+// Must match Payload in rooms.h of RoomMonitorCore2 (little-endian, 23 bytes).
 // Bluetooth leaves room for 24 bytes at most.
 struct __attribute__((packed)) Payload {
   uint8_t  magic0;
@@ -51,9 +56,10 @@ struct __attribute__((packed)) Payload {
   uint16_t soundPeak;     // 0.1 dB, loudest 1/60 second or so
   uint16_t vibration;     // 0.001 g, strongest movement of the board
   uint8_t  motion;        // PIR: 0 no, 1 yes, 255 not fitted
+  uint16_t batteryMv;     // 0.001 V, 0 = not measured
 };
 
-Payload payload = {'R', 'S', 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, NO_PIR};
+Payload payload = {'R', 'S', 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, NO_PIR, 0};
 
 Adafruit_SHT31 sht;                   // temperature and humidity
 Adafruit_BMP280 bmp;                  // pressure
@@ -73,11 +79,11 @@ void fail(const char* message) {
   }
 }
 
-// An ON switch connects its pin to GND, so ON reads LOW.
+// An ON switch connects its pin to 3.3v, so ON reads HIGH.
 uint8_t readRoom() {
   uint8_t room = 0;
-  if (digitalRead(DIP_PIN_1) == LOW) room += 1;
-  if (digitalRead(DIP_PIN_2) == LOW) room += 2;
+  if (digitalRead(DIP_PIN_1) == HIGH) room += 1;
+  if (digitalRead(DIP_PIN_2) == HIGH) room += 2;
   return room;
 }
 
@@ -175,6 +181,15 @@ uint16_t readLight() {
   return clear;
 }
 
+uint16_t readBatteryMv() {
+  if (BATTERY_PIN < 0) return 0;
+  analogReference(AR_INTERNAL_3_0);     // full scale is 3.0 V
+  analogReadResolution(12);
+  uint32_t sum = 0;
+  for (int i = 0; i < 8; i++) sum += analogRead(BATTERY_PIN);
+  return sum * 3000 / (8 * 4096) * 2;   // the board halves the voltage
+}
+
 void broadcast() {
   uint8_t data[2 + sizeof(Payload)];
   data[0] = COMPANY_ID & 0xFF;
@@ -210,6 +225,7 @@ void updateReadings() {
   payload.light = readLight();
   collectSound();
   collectMovement();
+  payload.batteryMv = readBatteryMv();
   broadcast();
 
   Serial.print("room ");        Serial.print(payload.room);
@@ -221,7 +237,10 @@ void updateReadings() {
   Serial.print(" peak ");       Serial.print(payload.soundPeak / 10.0f, 1);
   Serial.print("  vibration g "); Serial.print(payload.vibration / 1000.0f, 3);
   Serial.print("  motion ");
-  Serial.println(payload.motion == NO_PIR ? "n/a" : payload.motion ? "yes" : "no");
+  Serial.print(payload.motion == NO_PIR ? "n/a" : payload.motion ? "yes" : "no");
+  Serial.print("  battery ");
+  if (payload.batteryMv == 0) Serial.println("n/a");
+  else { Serial.print(payload.batteryMv / 1000.0f, 2); Serial.println(" V"); }
 }
 
 unsigned long lastUpdate = 0;

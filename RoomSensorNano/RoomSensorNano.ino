@@ -1,4 +1,4 @@
-// RoomSensor v3 - broadcasts room conditions over Bluetooth LE.
+// RoomSensorNano - broadcasts room conditions over Bluetooth LE.
 // Board:     Arduino Nano 33 BLE Sense (Rev1)
 // Libraries: ArduinoBLE, Arduino_HTS221, Arduino_LPS22HB,
 //            Arduino_APDS9960, Arduino_LSM9DS1
@@ -24,11 +24,21 @@ const int DIP_PIN_1 = 3;              // switch 1, worth 1
 const int DIP_PIN_2 = 4;              // switch 2, worth 2
 const int PIR_PIN = -1;               // set to 2 if you add PIR motion sensors
 
+// Battery voltage. This board can't measure it without two added resistors:
+//   battery + --- R_TOP --- A0 --- R_BOTTOM --- GND
+// Then set BATTERY_PIN to A0. Leave at -1 if not wired.
+// A0 must never see more than 3.3 V, so pick resistors for your battery:
+//   up to 5 V (one LiPo cell):   100 and 100
+//   up to 9 V (two LiPo cells):  220 and 100
+const int BATTERY_PIN = -1;
+const uint32_t R_TOP_K = 100;         // in thousands of ohms
+const uint32_t R_BOTTOM_K = 100;
+
 const unsigned long UPDATE_MS = 10000;
 const uint16_t COMPANY_ID = 0xFFFF;   // reserved for testing, not for products
 const uint8_t NO_PIR = 255;
 
-// Must match Payload in rooms.h of RoomMonitorCore2 (little-endian, 21 bytes).
+// Must match Payload in rooms.h of RoomMonitorCore2 (little-endian, 23 bytes).
 // Bluetooth leaves room for 24 bytes at most.
 struct __attribute__((packed)) Payload {
   uint8_t  magic0;
@@ -44,10 +54,11 @@ struct __attribute__((packed)) Payload {
   uint16_t soundPeak;     // 0.1 dB, loudest 1/60 second or so
   uint16_t vibration;     // 0.001 g, strongest movement of the board
   uint8_t  motion;        // PIR: 0 no, 1 yes, 255 not fitted
+  uint16_t batteryMv;     // 0.001 V, 0 = not measured
 };
 
 // Global on purpose: ArduinoBLE keeps a pointer to this data.
-Payload payload = {'R', 'S', 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, NO_PIR};
+Payload payload = {'R', 'S', 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, NO_PIR, 0};
 
 void fail(const char* message) {
   while (true) {
@@ -166,6 +177,15 @@ uint16_t readLight() {
   return (uint16_t)constrain(clear, 0, 65535);
 }
 
+uint16_t readBatteryMv() {
+  if (BATTERY_PIN < 0) return 0;
+  analogReadResolution(12);             // full scale is the board's 3.3 V
+  uint32_t sum = 0;
+  for (int i = 0; i < 8; i++) sum += analogRead(BATTERY_PIN);
+  uint32_t pinMv = sum * 3300 / (8 * 4096);
+  return pinMv * (R_TOP_K + R_BOTTOM_K) / R_BOTTOM_K;
+}
+
 void updateReadings() {
   float temperature = HTS.readTemperature(FAHRENHEIT);
   float humidity = HTS.readHumidity();
@@ -179,6 +199,7 @@ void updateReadings() {
   payload.light = readLight();
   collectSound();
   collectMovement();
+  payload.batteryMv = readBatteryMv();
 
   BLE.stopAdvertise();
   BLE.setManufacturerData(COMPANY_ID, (const uint8_t*)&payload, sizeof(payload));
@@ -193,7 +214,10 @@ void updateReadings() {
   Serial.print(" peak ");       Serial.print(payload.soundPeak / 10.0f, 1);
   Serial.print("  vibration g "); Serial.print(payload.vibration / 1000.0f, 3);
   Serial.print("  motion ");
-  Serial.println(payload.motion == NO_PIR ? "n/a" : payload.motion ? "yes" : "no");
+  Serial.print(payload.motion == NO_PIR ? "n/a" : payload.motion ? "yes" : "no");
+  Serial.print("  battery ");
+  if (payload.batteryMv == 0) Serial.println("n/a");
+  else { Serial.print(payload.batteryMv / 1000.0f, 2); Serial.println(" V"); }
 }
 
 unsigned long lastUpdate = 0;

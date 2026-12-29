@@ -8,16 +8,17 @@ struct RoomConfig {
   float tooColdF;
   float tooHotF;
   float tooHumid;      // percent
+  float lowBattery;    // volts: about 3.5 for one LiPo cell, 7.0 for two
 };
 
 // Position in this list = the Nano's DIP switch setting (0 to 3).
 constexpr int ROOM_COUNT = 4;
 constexpr RoomConfig ROOMS[ROOM_COUNT] = {
-    //  name          offset  cold  hot  humid
-    {"Living room",   -7.0f,  60,   82,  65},
-    {"Bedroom",       -7.0f,  58,   80,  65},
-    {"Kitchen",       -7.0f,  60,   85,  70},
-    {"Garage",        -7.0f,  35,  100,  80},
+    //  name          offset  cold  hot  humid  low battery
+    {"Living room",   0.0f,  60,   82,  65,    3.5f},
+    {"Bedroom",       0.0f,  58,   80,  65,    3.5f},
+    {"Kitchen",       0.0f,  60,   85,  70,    3.5f},
+    {"Garage",        0.0f,  35,  100,  80,    3.5f},
 };
 
 // 0 = wide, with the three round touch buttons along the bottom.

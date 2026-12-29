@@ -1,5 +1,5 @@
 // RoomMonitor for the M5Stack Core2 v1.1.
-// Listens to RoomSensor broadcasts from the Arduino Nanos and shows them.
+// Listens to RoomSensor broadcasts from the Nano and Feather sensors and shows them.
 // Tap a room for details; tap again to go back.
 #include <M5Unified.h>
 #include <NimBLEDevice.h>
@@ -82,8 +82,9 @@ void loop() {
     if (lastSequence[i] != heard.payload.sequence) {   // new, not a repeat
       lastSequence[i] = heard.payload.sequence;
       redraw = true;
-      Serial.printf("%s: %.1f F  %.0f%%  %d dBm\n", ROOMS[i].name,
-                    rooms[i].temperatureF, rooms[i].humidity, heard.rssi);
+      Serial.printf("%s: %.1f F  %.0f%%  %d dBm  %.2f V\n", ROOMS[i].name,
+                    rooms[i].temperatureF, rooms[i].humidity, heard.rssi,
+                    rooms[i].batteryV);   // 0.00 V = not measured
     }
   }
 
