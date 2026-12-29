@@ -108,10 +108,31 @@ The Nano's VIN pin needs at least 4.5 V, so one 3.7 V LiPo can't power it direct
 
 ## The display
 
-- The main screen shows all four rooms. Tap a room for its details and a 24-hour temperature graph. Tap again to go back.
-- A red tile means too hot, too cold or too humid.
-- An amber battery icon means the battery is low.
-- "No signal" means nothing has been heard for 2 minutes.
+![Two Core2 screens. On the left, the main screen with four room tiles: Living room and Bedroom with yellow Motion labels, Kitchen in red marked Too hot, and Garage outlined in amber marked No signal. On the right, the Living room page with its readings and temperature graph.](docs/core2-screens.png)
+
+*Sample readings, to show what each screen can look like.*
+
+### Main screen (left)
+
+Each room has a tile with its temperature and humidity. The top line shows how many rooms are reporting. In the picture:
+
+- **Living room** has a yellow **Motion** label, because its sensor saw movement in the last report.
+- **Bedroom** also has motion. The amber battery icon means its battery is low.
+- **Kitchen** is red because it is too hot. Too cold and too humid also turn a tile red. The warning takes the place of the Motion label, so open the room's page to check for motion.
+- **Garage** has an amber outline because nothing has been heard from it for more than 2 minutes. It shows the last temperature received and how long ago that was.
+
+A room that has never been heard shows "Waiting...".
+
+### Room page (right)
+
+Tap a tile to open that room's page, and tap the screen again to go back. The page shows:
+
+- Temperature, humidity, pressure and battery voltage on the left
+- Light, sound, vibration, motion, Bluetooth signal strength and the temperature offset on the right. "Yes" next to Motion is yellow when there is movement.
+- How long ago the last report arrived, at the top right
+- A temperature graph along the bottom, covering up to 24 hours
+
+Battery voltage and motion appear only if the sensor sends them. Reports come every 10 seconds, so motion can take that long to appear or clear.
 
 ## Broadcast format
 
