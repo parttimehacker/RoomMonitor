@@ -13,6 +13,7 @@ constexpr uint32_t TILE_QUIET = 0x101821;
 constexpr uint32_t TEXT       = 0xFFFFFF;
 constexpr uint32_t MUTED      = 0xB5C3D6;
 constexpr uint32_t WARNING    = 0xFFC247;
+constexpr uint32_t MOTION     = 0xFFEB3B;   // yellower than WARNING
 constexpr uint32_t LINE       = 0x5CC8FF;
 constexpr uint32_t GRID       = 0x39495A;
 
@@ -125,10 +126,14 @@ inline void drawDashboard(lgfx::LovyanGFX& g, const Room* rooms, uint32_t now) {
     } else {
       snprintf(s, sizeof(s), "%.0f%%", room.humidity);
       text(g, s, x + 9, y + 79, &fonts::FreeSans9pt7b, isAlert(status) ? TEXT : MUTED);
-      const char* note = isAlert(status) ? statusText(status)
-                         : room.motion == 1 ? "Motion" : "";
-      text(g, note, x + TILE_W - 9, y + 79, &fonts::FreeSansBold9pt7b, TEXT,
-           lgfx::top_right);
+      if (isAlert(status)) {
+        text(g, statusText(status), x + TILE_W - 9, y + 79, &fonts::FreeSansBold9pt7b,
+             TEXT, lgfx::top_right);
+      } else if (room.motion == 1) {
+        g.fillRoundRect(x + TILE_W - 82, y + 74, 76, 23, 6, rgb(g, MOTION));
+        text(g, "Motion", x + TILE_W - 44, y + 85, &fonts::FreeSansBold9pt7b,
+             BACKGROUND, lgfx::middle_center);
+      }
     }
   }
 }
@@ -225,16 +230,19 @@ inline void drawDetail(lgfx::LovyanGFX& g, const Room& room, const RoomConfig& c
   }
 
   int y = 36;
-  auto row = [&](const char* label, const char* value) {
+  auto row = [&](const char* label, const char* value, uint32_t color = TEXT) {
     text(g, label, 168, y, &fonts::FreeSans9pt7b, MUTED);
-    text(g, value, 312, y, &fonts::FreeSans9pt7b, TEXT, lgfx::top_right);
+    text(g, value, 312, y, &fonts::FreeSans9pt7b, color, lgfx::top_right);
     y += 17;
   };
   snprintf(s, sizeof(s), "%u", (unsigned)room.light);         row("Light", s);
   snprintf(s, sizeof(s), "%.0f dB", room.soundAverage);       row("Sound", s);
   snprintf(s, sizeof(s), "%.0f dB", room.soundPeak);          row("Loudest", s);
   snprintf(s, sizeof(s), "%.2f g", room.vibrationG);          row("Vibration", s);
-  if (room.motion != NO_PIR) row("Motion", room.motion ? "Yes" : "No");
+  if (room.motion != NO_PIR) {
+    bool moving = room.motion == 1 && status != Status::Silent;
+    row("Motion", room.motion ? "Yes" : "No", moving ? MOTION : TEXT);
+  }
   snprintf(s, sizeof(s), "%d dBm", room.rssi);                row("Signal", s);
   snprintf(s, sizeof(s), "%+.1f F", room.offsetTenths / 10.0f); row("Offset", s);
 
