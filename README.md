@@ -40,12 +40,28 @@ A 2-position DIP switch picks the room:
 | off | on | 2 | Kitchen |
 | on | on | 3 | Garage |
 
-| Board | Switch 1 | Switch 2 | Other side of both switches |
-| --- | --- | --- | --- |
-| Nano | pin 3 | pin 4 | GND |
-| Feather | pin 5 | pin 6 | 3.3 V |
+Each switch connects its pin to GND when it is on:
 
-**Known issue:** the Feather sketch turns on pull-up resistors for these pins, so a switch that is off can also read as on. The board then always reports room 3.
+| Board | Switch 1 | Switch 2 |
+| --- | --- | --- |
+| Nano | pin D3 | pin D4 |
+| Feather | pin 5 | pin 6 |
+
+No resistors are needed.
+
+## Pinouts
+
+Both boards are shown from the top, with the USB connector up. The highlighted pins are the ones this project uses.
+
+### Nano
+
+![Arduino Nano 33 BLE Sense pinout. DIP switch 1 on D3, DIP switch 2 on D4, optional PIR output on D2, optional battery divider on A0, and GND for the other side of the switches.](docs/nano-pinout.svg)
+
+### Feather
+
+![Adafruit Feather nRF52840 Sense pinout. DIP switch 1 on pin 5, DIP switch 2 on pin 6, optional PIR output on pin 9, GND for the other side of the switches, and an optional LiPo in the battery connector.](docs/feather-pinout.svg)
+
+A PIR sensor also needs power. Check what voltage yours needs, and make sure its output never goes above 3.3 V. Set `PIR_PIN` to match: 2 on the Nano, 9 on the Feather.
 
 ## Settings
 
