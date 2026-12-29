@@ -1,9 +1,11 @@
 // RoomMonitor for the M5Stack Core2 v1.1.
 // Listens to RoomSensor broadcasts from the Nano and Feather sensors and shows them.
 // Tap a room for details; tap again to go back.
+// In a room's details, hold the middle round button to adjust its temperature.
 #include <M5Unified.h>
 #include <NimBLEDevice.h>
 
+#include "offsets.h"
 #include "rooms.h"
 #include "ui.h"
 
@@ -16,6 +18,13 @@ static Room rooms[ROOM_COUNT];
 static QueueHandle_t heardQueue;
 static M5Canvas canvas(&M5.Display);
 static int selectedRoom = -1;   // -1 = dashboard
+
+constexpr uint32_t ADJUST_TIMEOUT_MS = 60 * 1000;
+constexpr uint32_t REPEAT_MS = 200;     // while - or + is held down
+static bool adjusting = false;
+static bool saveFailed = false;
+static int offsetBefore = 0;            // restored on cancel
+static uint32_t lastAdjustMs = 0;
 
 // Runs on the Bluetooth task, so it only hands data to loop().
 class ScanCallbacks : public NimBLEScanCallbacks {
@@ -41,10 +50,60 @@ static void startScan() {
   scan->start(0, false);                          // 0 = forever
 }
 
+static void cancelAdjust() {
+  if (!adjusting) return;
+  setOffset(rooms[selectedRoom], offsetBefore);
+  adjusting = false;
+}
+
+// Returns true if the screen needs redrawing.
+static bool handleButtons() {
+  if (selectedRoom < 0 || !rooms[selectedRoom].heard) return false;
+  Room& room = rooms[selectedRoom];
+  uint32_t now = millis();
+
+  if (M5.BtnB.wasHold()) {
+    lastAdjustMs = now;
+    if (!adjusting) {
+      offsetBefore = room.offsetTenths;
+      saveFailed = false;
+      adjusting = true;
+    } else {
+      saveFailed = !offsets::save(selectedRoom, room.offsetTenths);
+      if (!saveFailed) {
+        adjusting = false;
+        Serial.printf("%s: offset %+.1f F saved\n", ROOMS[selectedRoom].name,
+                      room.offsetTenths / 10.0f);
+      }
+    }
+    return true;
+  }
+  if (!adjusting) return false;
+
+  // Upside down, the left and right buttons trade places.
+  auto& minus = SCREEN_ROTATION == 2 ? M5.BtnC : M5.BtnA;
+  auto& plus = SCREEN_ROTATION == 2 ? M5.BtnA : M5.BtnC;
+  bool repeat = now - lastAdjustMs >= REPEAT_MS;
+  int direction = 0;
+  if (minus.wasPressed() || (minus.isHolding() && repeat)) direction = -1;
+  else if (plus.wasPressed() || (plus.isHolding() && repeat)) direction = 1;
+  if (direction != 0) {
+    setOffset(room, stepOffset(room.offsetTenths, direction, defaultOffset(selectedRoom)));
+    lastAdjustMs = now;
+    return true;
+  }
+  if (now - lastAdjustMs >= ADJUST_TIMEOUT_MS) {
+    cancelAdjust();
+    return true;
+  }
+  return false;
+}
+
 static void draw() {
   uint32_t now = millis();
   if (selectedRoom < 0) ui::drawDashboard(canvas, rooms, now);
-  else ui::drawDetail(canvas, rooms[selectedRoom], ROOMS[selectedRoom], now);
+  else ui::drawDetail(canvas, rooms[selectedRoom], ROOMS[selectedRoom], now,
+                      adjusting, saveFailed);
   canvas.pushSprite(0, 0);
 }
 
@@ -61,6 +120,9 @@ void setup() {
     M5.Display.println("Not enough memory for the screen buffer");
     while (true) delay(1000);
   }
+
+  offsets::load(rooms);
+  M5.BtnB.setHoldThresh(800);
 
   heardQueue = xQueueCreate(16, sizeof(Heard));
   NimBLEDevice::init("");
@@ -95,11 +157,14 @@ void loop() {
 
   if (M5.Touch.getCount() > 0) {
     auto touch = M5.Touch.getDetail();
-    if (touch.wasPressed()) {
-      selectedRoom = selectedRoom < 0 ? ui::tileAt(touch.x, touch.y) : -1;
+    // The round buttons are outside the 240-line screen; ignore them here.
+    if (touch.wasPressed() && touch.y >= 0 && touch.y < 240) {
+      if (adjusting) cancelAdjust();
+      else selectedRoom = selectedRoom < 0 ? ui::tileAt(touch.x, touch.y) : -1;
       redraw = true;
     }
   }
+  if (handleButtons()) redraw = true;
 
   if (!NimBLEDevice::getScan()->isScanning()) startScan();
 

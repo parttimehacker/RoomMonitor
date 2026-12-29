@@ -4,7 +4,8 @@
 
 struct RoomConfig {
   const char* name;
-  float tempOffsetF;   // calibration; negative because the Nano warms itself
+  float tempOffsetF;   // starting calibration, used until one is saved on the Core2;
+                       // negative because the sensor boards warm themselves
   float tooColdF;
   float tooHotF;
   float tooHumid;      // percent

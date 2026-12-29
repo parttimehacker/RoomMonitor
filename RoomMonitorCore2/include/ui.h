@@ -174,8 +174,21 @@ inline void drawGraph(lgfx::LovyanGFX& g, const Room& room, int x, int y, int w,
   text(g, s, x + w, y - 17, &fonts::Font2, MUTED, lgfx::top_right);
 }
 
+// Replaces the graph while adjusting. The labels line up with the round buttons.
+inline void drawAdjust(lgfx::LovyanGFX& g, const Room& room, bool saveFailed) {
+  g.fillRect(0, 160, 320, 80, rgb(g, TILE));
+  char s[32];
+  snprintf(s, sizeof(s), "Offset %+.1f F", room.offsetTenths / 10.0f);
+  text(g, s, 160, 167, &fonts::FreeSansBold9pt7b, TEXT, lgfx::top_center);
+  text(g, saveFailed ? "Couldn't save. Try again." : "Tap the screen to cancel", 160, 190,
+       &fonts::Font2, saveFailed ? WARNING : MUTED, lgfx::top_center);
+  text(g, "-", 53, 212, &fonts::FreeSansBold12pt7b, TEXT, lgfx::top_center);
+  text(g, "Hold to save", 160, 216, &fonts::FreeSans9pt7b, TEXT, lgfx::top_center);
+  text(g, "+", 267, 212, &fonts::FreeSansBold12pt7b, TEXT, lgfx::top_center);
+}
+
 inline void drawDetail(lgfx::LovyanGFX& g, const Room& room, const RoomConfig& config,
-                       uint32_t now) {
+                       uint32_t now, bool adjusting = false, bool saveFailed = false) {
   Status status = statusOf(room, config, now);
   g.fillScreen(rgb(g, BACKGROUND));
   g.fillRect(0, 0, 320, 28, rgb(g, isAlert(status) ? TILE_ALERT : TILE));
@@ -215,7 +228,7 @@ inline void drawDetail(lgfx::LovyanGFX& g, const Room& room, const RoomConfig& c
   auto row = [&](const char* label, const char* value) {
     text(g, label, 168, y, &fonts::FreeSans9pt7b, MUTED);
     text(g, value, 312, y, &fonts::FreeSans9pt7b, TEXT, lgfx::top_right);
-    y += 20;
+    y += 17;
   };
   snprintf(s, sizeof(s), "%u", (unsigned)room.light);         row("Light", s);
   snprintf(s, sizeof(s), "%.0f dB", room.soundAverage);       row("Sound", s);
@@ -223,8 +236,10 @@ inline void drawDetail(lgfx::LovyanGFX& g, const Room& room, const RoomConfig& c
   snprintf(s, sizeof(s), "%.2f g", room.vibrationG);          row("Vibration", s);
   if (room.motion != NO_PIR) row("Motion", room.motion ? "Yes" : "No");
   snprintf(s, sizeof(s), "%d dBm", room.rssi);                row("Signal", s);
+  snprintf(s, sizeof(s), "%+.1f F", room.offsetTenths / 10.0f); row("Offset", s);
 
-  drawGraph(g, room, 8, 176, 304, 58);
+  if (adjusting) drawAdjust(g, room, saveFailed);
+  else drawGraph(g, room, 8, 176, 304, 58);
 }
 
 }  // namespace ui

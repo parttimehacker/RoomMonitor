@@ -33,7 +33,10 @@ struct Room {
   bool heard = false;
   uint32_t lastHeardMs = 0;
   int rssi = 0;
-  float temperatureF = 0, humidity = 0, pressureHpa = 0;
+  float measuredF = 0, measuredHumidity = 0;     // as sent by the sensor
+  int offsetTenths = 0;                          // calibration, 0.1 F
+  float temperatureF = 0, humidity = 0;          // corrected
+  float pressureHpa = 0;
   float soundAverage = 0, soundPeak = 0, vibrationG = 0;
   uint16_t light = 0;
   uint8_t motion = NO_PIR;
@@ -65,6 +68,30 @@ inline float correctHumidity(float humidity, float measuredF, float actualF) {
   return corrected > 100 ? 100 : corrected;
 }
 
+// ---- Calibration, in tenths of a degree F ----
+
+constexpr int OFFSET_LIMIT = 200;   // 20 F either way
+constexpr int OFFSET_STEP = 5;
+
+inline int defaultOffset(int room) { return (int)lroundf(ROOMS[room].tempOffsetF * 10); }
+
+inline void setOffset(Room& room, int tenths) {
+  room.offsetTenths = tenths;
+  room.temperatureF = room.measuredF + tenths / 10.0f;
+  room.humidity = correctHumidity(room.measuredHumidity, room.measuredF, room.temperatureF);
+}
+
+// One step up (+1) or down (-1). Stops at the config.h value on the way past,
+// so it can always be reached.
+inline int stepOffset(int tenths, int direction, int defaultTenths) {
+  int next = tenths + direction * OFFSET_STEP;
+  if ((tenths < defaultTenths && next > defaultTenths) ||
+      (tenths > defaultTenths && next < defaultTenths)) next = defaultTenths;
+  if (next > OFFSET_LIMIT) next = OFFSET_LIMIT;
+  if (next < -OFFSET_LIMIT) next = -OFFSET_LIMIT;
+  return next;
+}
+
 // `data` is the advertisement's manufacturer data, company ID included.
 inline bool decode(const uint8_t* data, size_t length, Payload& out) {
   if (length != 2 + sizeof(Payload) && length != 2 + V2_SIZE) return false;
@@ -78,9 +105,9 @@ inline bool decode(const uint8_t* data, size_t length, Payload& out) {
 }
 
 inline void updateRoom(Room& room, const Payload& p, int rssi, uint32_t now) {
-  float measured = p.temperature / 100.0f;
-  room.temperatureF = measured + ROOMS[p.room].tempOffsetF;
-  room.humidity = correctHumidity(p.humidity / 100.0f, measured, room.temperatureF);
+  room.measuredF = p.temperature / 100.0f;
+  room.measuredHumidity = p.humidity / 100.0f;
+  setOffset(room, room.offsetTenths);
   room.pressureHpa = p.pressure / 10.0f;
   room.light = p.light;
   room.soundAverage = p.soundAverage / 10.0f;

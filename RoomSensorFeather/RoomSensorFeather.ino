@@ -79,11 +79,11 @@ void fail(const char* message) {
   }
 }
 
-// An ON switch connects its pin to 3.3v, so ON reads HIGH.
+// An ON switch connects its pin to GND, so ON reads LOW.
 uint8_t readRoom() {
   uint8_t room = 0;
-  if (digitalRead(DIP_PIN_1) == HIGH) room += 1;
-  if (digitalRead(DIP_PIN_2) == HIGH) room += 2;
+  if (digitalRead(DIP_PIN_1) == LOW) room += 1;
+  if (digitalRead(DIP_PIN_2) == LOW) room += 2;
   return room;
 }
 

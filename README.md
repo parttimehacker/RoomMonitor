@@ -1,2 +1,124 @@
-# RoomSensor
-Arduino NANO 33 BLE SENSE environment sensor for each room in the house.
+# RoomMonitor
+
+Room environment sensors for the house, with one display that shows every room.
+
+Each sensor broadcasts its readings over Bluetooth LE every 10 seconds. An M5Stack Core2 listens and shows up to four rooms. There is no pairing, Wi-Fi or server.
+
+| Folder | Runs on | Build with |
+| --- | --- | --- |
+| `RoomSensorNano` | Arduino Nano 33 BLE Sense (Rev1) | Arduino IDE |
+| `RoomSensorFeather` | Adafruit Feather nRF52840 Sense | Arduino IDE |
+| `RoomMonitorCore2` | M5Stack Core2 v1.1 | PlatformIO |
+
+The plain Feather nRF52840 Express has no sensors and won't work.
+
+## What it measures
+
+- Temperature (°F), humidity and pressure
+- Light, as a raw sensor count, not lux
+- Sound level, average and loudest. The dB values are relative, not calibrated. The microphone only measures loudness; no audio is stored or sent.
+- Vibration of the board
+- Motion, if a PIR sensor is fitted
+- Battery voltage, if a battery is fitted
+
+## Getting started
+
+1. Open `RoomMonitorCore2` in PlatformIO and upload it to the Core2.
+2. Open a sensor sketch in the Arduino IDE. Install the board package and libraries listed at the top of the sketch, then upload it.
+3. Set the sensor's DIP switch to its room number. Each sensor needs a different one.
+
+If you change the broadcast format, update the Core2 first so it can read the new version.
+
+## Room numbers
+
+A 2-position DIP switch picks the room:
+
+| Switch 1 | Switch 2 | Room | Default name |
+| --- | --- | --- | --- |
+| off | off | 0 | Living room |
+| on | off | 1 | Bedroom |
+| off | on | 2 | Kitchen |
+| on | on | 3 | Garage |
+
+| Board | Switch 1 | Switch 2 | Other side of both switches |
+| --- | --- | --- | --- |
+| Nano | pin 3 | pin 4 | GND |
+| Feather | pin 5 | pin 6 | 3.3 V |
+
+**Known issue:** the Feather sketch turns on pull-up resistors for these pins, so a switch that is off can also read as on. The board then always reports room 3.
+
+## Settings
+
+Room names, starting temperature offsets, alert limits and low-battery levels are in `RoomMonitorCore2/include/config.h`.
+
+The boards warm their own sensors, which makes the temperature read high and the humidity read low. The Core2 corrects this with a temperature offset for each room, and adjusts the humidity to match.
+
+To set an offset on the Core2:
+
+1. Put a good thermometer beside the sensor and give both time to settle.
+2. Tap the room, then hold the middle round button until the offset panel appears.
+3. Tap the left or right round button to change the offset by 0.5 °F. Hold it down to change faster.
+4. Hold the middle button again to save, or tap the screen to cancel.
+
+Saved offsets survive power loss and normal uploads, but not a full flash erase. A room with nothing saved uses `tempOffsetF` from `config.h`. To go back to that value, set the offset to match it and save.
+
+The offset belongs to the room number, not the board, so set it again if you swap boards.
+
+Don't calibrate while a battery is charging, because the charger adds heat that changes over time.
+
+These are set at the top of each sensor sketch:
+
+- `PIR_PIN`: the pin of a PIR motion sensor, or `-1` for none
+- `BATTERY_PIN`: the pin that measures the battery, or `-1` for none
+
+## Batteries
+
+**Feather:** plug a LiPo into the battery connector and set `BATTERY_PIN` to `PIN_VBAT`. On USB power it shows the charging voltage.
+
+**Nano:** needs two resistors.
+
+```
+battery + --- R_TOP --- A0 --- R_BOTTOM --- GND
+```
+
+| Battery | R_TOP | R_BOTTOM |
+| --- | --- | --- |
+| Up to 5 V (one LiPo cell) | 100k | 100k |
+| Up to 9 V (two LiPo cells) | 220k | 100k |
+
+Set `BATTERY_PIN` to `A0`, and set `R_TOP_K` and `R_BOTTOM_K` to match. **A0 must never see more than 3.3 V.**
+
+The Nano's VIN pin needs at least 4.5 V, so one 3.7 V LiPo can't power it directly. Use a 5 V boost converter or two cells in series.
+
+## The display
+
+- The main screen shows all four rooms. Tap a room for its details and a 24-hour temperature graph. Tap again to go back.
+- A red tile means too hot, too cold or too humid.
+- An amber battery icon means the battery is low.
+- "No signal" means nothing has been heard for 2 minutes.
+
+## Broadcast format
+
+Readings travel in the advertisement's manufacturer data, after company ID `0xFFFF`, which is reserved for testing. The payload is version 3: 23 bytes, little-endian. Bluetooth leaves room for 24.
+
+| Offset | Type | Field |
+| --- | --- | --- |
+| 0 | 2 bytes | `RS` |
+| 2 | uint8 | Version (3) |
+| 3 | uint8 | Room (0 to 3) |
+| 4 | uint16 | Sequence number |
+| 6 | int16 | Temperature, 0.01 °F |
+| 8 | uint16 | Humidity, 0.01 % |
+| 10 | uint16 | Pressure, 0.1 hPa |
+| 12 | uint16 | Light, raw count |
+| 14 | uint16 | Average sound, 0.1 dB |
+| 16 | uint16 | Loudest sound, 0.1 dB |
+| 18 | uint16 | Vibration, 0.001 g |
+| 20 | uint8 | Motion: 0 no, 1 yes, 255 no PIR |
+| 21 | uint16 | Battery, 0.001 V, 0 = not measured |
+
+The Core2 also accepts version 2, which is the same without the battery field.
+
+## License
+
+[CC0 1.0 Universal](LICENSE). Public domain.
