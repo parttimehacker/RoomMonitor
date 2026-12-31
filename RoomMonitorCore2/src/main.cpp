@@ -1,6 +1,7 @@
 // RoomMonitor for the M5Stack Core2 v1.1.
 // Listens to RoomSensor broadcasts from the Nano and Feather sensors and shows them.
 // Tap a room for details; tap again to go back.
+// Goes dark when left alone; the first touch only wakes it.
 // In a room's details, hold the middle round button to adjust its temperature.
 #include <M5Unified.h>
 #include <NimBLEDevice.h>
@@ -18,6 +19,8 @@ static Room rooms[ROOM_COUNT];
 static QueueHandle_t heardQueue;
 static M5Canvas canvas(&M5.Display);
 static int selectedRoom = -1;   // -1 = dashboard
+static bool screenOn = true;
+static uint32_t lastActivity = 0;
 
 constexpr uint32_t ADJUST_TIMEOUT_MS = 60 * 1000;
 constexpr uint32_t REPEAT_MS = 200;     // while - or + is held down
@@ -107,12 +110,41 @@ static void draw() {
   canvas.pushSprite(0, 0);
 }
 
+static void screenOff() {
+  screenOn = false;
+  selectedRoom = -1;                  // wake up on the dashboard
+  M5.Display.setBrightness(0);        // cuts power to the backlight
+  M5.Display.fillScreen(TFT_BLACK);
+  M5.Power.setLed(0);                 // the blue power light
+}
+
+static void screenWake() {
+  screenOn = true;
+  lastActivity = millis();
+  draw();                             // draw first, so nothing stale shows
+  M5.Display.setBrightness(SCREEN_BRIGHTNESS);
+  M5.Power.setLed(255);
+}
+
+// True once each time a room starts an alert or goes silent.
+static bool newProblem() {
+  static bool hadProblem[ROOM_COUNT] = {};
+  bool found = false;
+  for (int i = 0; i < ROOM_COUNT; i++) {
+    Status s = statusOf(rooms[i], ROOMS[i], millis());
+    bool problem = s != Status::Ok && s != Status::Waiting;
+    if (problem && !hadProblem[i]) found = true;
+    hadProblem[i] = problem;
+  }
+  return found;
+}
+
 void setup() {
   auto config = M5.config();
   config.serial_baudrate = 115200;
   M5.begin(config);
   M5.Display.setRotation(SCREEN_ROTATION);
-  M5.Display.setBrightness(128);
+  M5.Display.setBrightness(SCREEN_BRIGHTNESS);
 
   canvas.setPsram(true);
   canvas.setColorDepth(16);
@@ -127,6 +159,7 @@ void setup() {
   heardQueue = xQueueCreate(16, sizeof(Heard));
   NimBLEDevice::init("");
   startScan();
+  lastActivity = millis();
   Serial.println("RoomMonitor listening");
 }
 
@@ -156,9 +189,12 @@ void loop() {
   }
 
   if (M5.Touch.getCount() > 0) {
+    lastActivity = millis();            // the round buttons count too
     auto touch = M5.Touch.getDetail();
+    if (!screenOn) {
+      if (touch.wasPressed()) screenWake();
     // The round buttons are outside the 240-line screen; ignore them here.
-    if (touch.wasPressed() && touch.y >= 0 && touch.y < 240) {
+    } else if (touch.wasPressed() && touch.y >= 0 && touch.y < 240) {
       if (adjusting) cancelAdjust();
       else selectedRoom = selectedRoom < 0 ? ui::tileAt(touch.x, touch.y) : -1;
       redraw = true;
@@ -166,9 +202,19 @@ void loop() {
   }
   if (handleButtons()) redraw = true;
 
+  if (newProblem() && WAKE_FOR_ALERTS) {
+    lastActivity = millis();
+    if (!screenOn) screenWake();
+  }
+  // Adjusting has its own timeout, which cancels it first.
+  if (screenOn && !adjusting && SCREEN_OFF_AFTER_MS > 0 &&
+      millis() - lastActivity >= SCREEN_OFF_AFTER_MS) {
+    screenOff();
+  }
+
   if (!NimBLEDevice::getScan()->isScanning()) startScan();
 
-  if (redraw || millis() - lastDraw >= 1000) {   // keeps the ages current
+  if (screenOn && (redraw || millis() - lastDraw >= 1000)) {   // keeps the ages current
     lastDraw = millis();
     draw();
   }

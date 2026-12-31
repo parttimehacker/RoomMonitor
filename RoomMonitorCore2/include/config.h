@@ -26,6 +26,16 @@ constexpr RoomConfig ROOMS[ROOM_COUNT] = {
 // 2 = the same, upside down. (1 and 3 are tall, which the layout doesn't fit.)
 constexpr int SCREEN_ROTATION = 0;
 
+constexpr uint8_t SCREEN_BRIGHTNESS = 128;   // 1 to 255
+
+// Go completely dark after this long without a touch. 0 = never.
+// Touch the screen to wake it. Readings are still collected while dark.
+constexpr uint32_t SCREEN_OFF_AFTER_MS = 60 * 1000;
+
+// true = light up when a room gets too hot, cold or humid, or goes silent.
+// false = stay dark no matter what.
+constexpr bool WAKE_FOR_ALERTS = false;
+
 // A Nano reports every 10 seconds. Call it silent after this long.
 constexpr uint32_t SILENT_AFTER_MS = 2 * 60 * 1000;
 

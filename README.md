@@ -65,7 +65,7 @@ A PIR sensor also needs power. Check what voltage yours needs, and make sure its
 
 ## Settings
 
-Room names, starting temperature offsets, alert limits and low-battery levels are in `RoomMonitorCore2/include/config.h`.
+Room names, starting temperature offsets, alert limits and low-battery levels, screen brightness and the screen-off time are in `RoomMonitorCore2/include/config.h`.
 
 The boards warm their own sensors, which makes the temperature read high and the humidity read low. The Core2 corrects this with a temperature offset for each room, and adjusts the humidity to match.
 
@@ -133,6 +133,16 @@ Tap a tile to open that room's page, and tap the screen again to go back. The pa
 - A temperature graph along the bottom, covering up to 24 hours
 
 Battery voltage and motion appear only if the sensor sends them. Reports come every 10 seconds, so motion can take that long to appear or clear.
+
+### Going dark
+
+After 1 minute without a touch, the Core2 turns off its screen, backlight and blue power light, so it can sit in a dark room. It keeps collecting readings. Touch the screen to wake it; the first touch only wakes it, and it always opens on the main screen.
+
+Change this in `config.h`:
+
+- `SCREEN_OFF_AFTER_MS`: how long to wait, or `0` to stay on
+- `SCREEN_BRIGHTNESS`: brightness when awake, 1 to 255
+- `WAKE_FOR_ALERTS`: `true` lights the screen when a room gets too hot, too cold or too humid, or stops reporting. It is off by default, so problems show only when you wake the screen.
 
 ## Broadcast format
 
