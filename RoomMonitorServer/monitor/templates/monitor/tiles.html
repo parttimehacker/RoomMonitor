@@ -5,9 +5,15 @@
   <p class="line">
     {% if not room.reading %}<span>Waiting for data</span>
     {% elif room.quiet %}<span>No data for {{ room.reading.time|timesince }}</span>
-    {% else %}<span>{% if room.reading.humidity is not None %}{{ room.reading.humidity|floatformat:0 }}% humidity{% endif %}</span>
-    {% if room.moving %}<span class="motion">Motion</span>{% endif %}{% endif %}
+    {% elif room.reading.humidity is not None %}<span>{{ room.reading.humidity|floatformat:0 }}% humidity</span>
+    <span>Dew point {{ room.reading.dew_point|floatformat:0 }}°</span>{% endif %}
   </p>
+  {% if room.reading and not room.quiet %}
+  <p class="line">
+    {% if room.light %}{% include "monitor/bulb.html" with level=room.light %}{% else %}<span></span>{% endif %}
+    {% if room.moving %}<span class="motion">Motion</span>{% endif %}
+  </p>
+  {% endif %}
 </a>
 {% empty %}
 <p>No rooms yet. Add one on the <a href="{% url 'admin:index' %}">admin page</a>.</p>

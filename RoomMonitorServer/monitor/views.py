@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_safe
 
 from .models import Reading, Room
+from .weather import dew_point
 
 # Range name -> (how far back, seconds per point on the graph)
 RANGES = {
@@ -14,13 +15,15 @@ RANGES = {
     "week": (timedelta(days=7), 30 * 60),
     "month": (timedelta(days=30), 2 * 60 * 60),
 }
-GRAPHS = ["temperature", "humidity", "pressure", "light", "sound"]
+FIELDS = ["temperature", "humidity", "pressure", "light", "sound"]
+GRAPHS = [*FIELDS, "dew_point"]
 
 
 def describe(room):
     """Attach what the page needs to show how the room is now."""
     room.reading = room.latest()
     room.quiet = room.online is False or (room.reading is not None and room.reading.stale)
+    room.light = None if room.reading is None or room.quiet else room.light_level(room.reading.light)
     room.moving = bool(room.motion) and room.reading is not None and not room.quiet
     return room
 
@@ -52,9 +55,10 @@ def history(request, pk):
     rows = (
         Reading.objects.filter(room=found, time__gte=start, time__lte=end)
         .order_by("time")
-        .values_list("time", *GRAPHS)
+        .values_list("time", *FIELDS)
     )
     for time, *values in rows.iterator():
+        values.append(dew_point(*values[:2]))
         point = int(time.timestamp()) // step * step
         for name, value in zip(GRAPHS, values):
             if value is not None:

@@ -7,6 +7,7 @@
   --rule: #dfe3e7;
   --series: #257de0;
   --motion: #ffeb3b;
+  --lit: #ffc93c;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -45,6 +46,16 @@ a { color: inherit; }
 .quiet .temperature { color: var(--muted); font-weight: 400; }
 .line { display: flex; justify-content: space-between; align-items: center; min-height: 30px; color: var(--muted); }
 .motion { background: var(--motion); color: #191919; font-weight: 700; padding: 2px 12px; border-radius: 6px; }
+
+.bulb { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; }
+.bulb svg { width: 28px; height: 28px; overflow: visible; }
+.bulb path { fill: none; stroke: none; }
+.bulb .line { stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.bulb.dark { color: var(--muted); }
+.bulb .lit, .bulb.bright .glass { fill: var(--lit); }
+.count { color: var(--muted); font-weight: 400; }
+dd .bulb { margin-right: 4px; line-height: 1; vertical-align: bottom; }
+dd .bulb svg { width: 22px; height: 22px; }
 
 .now { padding: 16px; }
 dl { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); margin: 12px 0 0; padding: 16px; }

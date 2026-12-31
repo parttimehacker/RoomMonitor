@@ -1,10 +1,13 @@
 from datetime import timedelta
 
+from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 
 from .collector import Collector
 from .models import Event, Reading, Room
+from .weather import dew_point
 
 
 class CollectorTests(TestCase):
@@ -60,14 +63,36 @@ class CollectorTests(TestCase):
         self.assertEqual(Reading.objects.count() + Event.objects.count(), 0)
 
 
+class DewPointTests(TestCase):
+    def test_known_values(self):
+        for temperature, humidity, expected in ((70, 45, 47.6), (77, 50, 57.0), (32, 100, 32.0)):
+            self.assertAlmostEqual(dew_point(temperature, humidity), expected, delta=0.3)
+
+    def test_missing_or_impossible_values(self):
+        for values in ((None, 45), (70, None), (70, 0), (70, 101)):
+            self.assertIsNone(dew_point(*values))
+
+
+class LightTests(TestCase):
+    def test_levels(self):
+        room = Room(dim_from=30, bright_from=1000)
+        levels = [room.light_level(count) for count in (None, 0, 29, 30, 999, 1000, 4000)]
+        self.assertEqual(levels, [None, "dark", "dark", "dim", "dim", "bright", "bright"])
+
+    def test_limits_must_be_in_order(self):
+        room = Room(name="Test", topic="diy/test", dim_from=200, bright_from=200)
+        with self.assertRaises(ValidationError):
+            room.full_clean()
+
+
 class PageTests(TestCase):
     def setUp(self):
         self.room = Room.objects.get(topic="diy/main/living")
         self.now = timezone.now()
 
-    def add(self, minutes, temperature):
+    def add(self, minutes, temperature, light=3910):
         Reading.objects.create(room=self.room, time=self.now - timedelta(minutes=minutes),
-                               temperature=temperature, humidity=45)
+                               temperature=temperature, humidity=45, light=light)
 
     def test_pages_work_with_no_data(self):
         self.assertContains(self.client.get("/"), "Waiting for data", count=4)
@@ -78,10 +103,21 @@ class PageTests(TestCase):
         self.add(1, 71.4)
         self.assertContains(self.client.get("/"), "71.4°")
         self.assertNotContains(self.client.get("/"), "No data for")
+        self.assertContains(self.client.get("/"), "Dew point 49°")
+        self.assertContains(self.client.get("/"), "Bright")
+
+    def test_admin_shows_light_range(self):
+        self.add(60, 70, light=5)
+        self.add(1, 70)
+        self.client.force_login(User.objects.create_superuser("test"))
+        page = self.client.get(f"/admin/monitor/room/{self.room.pk}/change/")
+        self.assertContains(page, "5 to 3910")
+        self.assertEqual(self.client.get("/admin/monitor/room/add/").status_code, 200)
 
     def test_old_reading_is_marked(self):
         self.add(12, 71.4)
         self.assertContains(self.client.get("/"), "No data for")
+        self.assertNotContains(self.client.get("/"), "Bright")
 
     def test_history_has_gaps(self):
         self.add(300, 60)

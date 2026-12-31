@@ -54,6 +54,7 @@ You should see `Connected to alpha.local, listening to 4 rooms`. Readings come o
 ## Using it
 
 - The main page shows every room and refreshes itself every 15 seconds.
+- Each tile shows the temperature, humidity, dew point, motion and whether the room is **Dark**, **Dim** or **Bright**.
 - Select a room for its current values, graphs for the last day, week or month, and the daily low, high and average temperature.
 - A gap in a graph means nothing was received at that time.
 - A room with no reading for 5 minutes is marked "No data for ...". So is one whose sensor the Core2 reports as offline.
@@ -62,6 +63,23 @@ You should see `Connected to alpha.local, listening to 4 rooms`. Readings come o
 ## Rooms
 
 The four rooms from the Core2's `config.h` are already set up. To rename one or add another, use **Rooms** on the admin page. The topic must match the one in `config.h`. The collector picks up changes within a minute.
+
+## Dew point
+
+Dew point is the temperature at which the air in a room would start to form condensation. It is worked out from temperature and humidity, so it covers all your saved readings, old ones included. Any surface colder than a room's dew point, such as a window on a cold night, will collect moisture.
+
+It is the fairest way to compare rooms, because it shows how much moisture is in the air no matter how warm the room is.
+
+## Light levels
+
+The light sensor gives a raw count, and the Nano's reads about five times higher than the Feather's in the same light. So each room has its own limits, on its admin page under **Dim from** and **Bright from**. Good starting points are:
+
+| Sensor | Dim from | Bright from |
+| --- | --- | --- |
+| Nano | `30` | `1000` |
+| Feather | `6` | `200` |
+
+The same page shows the room's light count now and its range over the last 24 hours. To adjust a room, note its count with the lights off, then with a lamp on, and set the limits between them.
 
 ## Settings
 
@@ -123,6 +141,7 @@ This is meant for a home network. Anyone on the network can see the readings, an
 | `monitor/management/commands/collect.py` | Connects to the broker |
 | `monitor/collector.py` | Turns messages into database rows |
 | `monitor/models.py` | Rooms, readings and events (motion and status changes) |
+| `monitor/weather.py` | The dew point formula |
 | `monitor/views.py` | The pages, and the data for the graphs |
 | `monitor/static/monitor/graphs.js` | Draws the graphs |
 

@@ -2,6 +2,7 @@
 const GRAPHS = [
   { key: "temperature", title: "Temperature", unit: "°F", digits: 1, minSpan: 4 },
   { key: "humidity", title: "Humidity", unit: "%", digits: 0, minSpan: 10 },
+  { key: "dew_point", title: "Dew point", unit: "°F", digits: 1, minSpan: 4 },
   { key: "pressure", title: "Pressure", unit: "kPa", digits: 1, minSpan: 1 },
   { key: "light", title: "Light", unit: "raw count", digits: 0, minSpan: 20 },
   { key: "sound", title: "Sound", unit: "relative dB", digits: 0, minSpan: 10 },
