@@ -1,0 +1,18 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-title" content="Rooms">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}Room Monitor{% endblock %}</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{% static 'monitor/style.css' %}">
+</head>
+<body>
+  {% block body %}{% endblock %}
+  <p id="offline" role="status" hidden>Can't reach the server. Showing the last values received.</p>
+  <script src="{% static 'monitor/refresh.js' %}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

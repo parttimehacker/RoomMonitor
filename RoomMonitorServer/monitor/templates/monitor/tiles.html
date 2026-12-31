@@ -1,0 +1,14 @@
+{% for room in rooms %}
+<a class="tile{% if room.quiet or not room.reading %} quiet{% endif %}" href="{% url 'room' room.pk %}">
+  <h2>{{ room.name }}</h2>
+  <p class="temperature">{% if room.reading.temperature is not None %}{{ room.reading.temperature|floatformat:1 }}°{% else %}--{% endif %}</p>
+  <p class="line">
+    {% if not room.reading %}<span>Waiting for data</span>
+    {% elif room.quiet %}<span>No data for {{ room.reading.time|timesince }}</span>
+    {% else %}<span>{% if room.reading.humidity is not None %}{{ room.reading.humidity|floatformat:0 }}% humidity{% endif %}</span>
+    {% if room.moving %}<span class="motion">Motion</span>{% endif %}{% endif %}
+  </p>
+</a>
+{% empty %}
+<p>No rooms yet. Add one on the <a href="{% url 'admin:index' %}">admin page</a>.</p>
+{% endfor %}

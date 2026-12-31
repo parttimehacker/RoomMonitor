@@ -1,0 +1,20 @@
+{% with r=room.reading %}
+<div class="now{% if room.quiet or not r %} quiet{% endif %}">
+  <p class="temperature">{% if r.temperature is not None %}{{ r.temperature|floatformat:1 }}°{% else %}--{% endif %}</p>
+  <p class="line">
+    {% if not r %}<span>Waiting for data</span>
+    {% elif room.quiet %}<span>No data for {{ r.time|timesince }}</span>
+    {% else %}<span>Updated {{ r.time|time:"g:i A" }}</span>{% if room.moving %}<span class="motion">Motion</span>{% endif %}{% endif %}
+  </p>
+</div>
+{% if r %}
+<dl>
+  {% if r.humidity is not None %}<div><dt>Humidity</dt><dd>{{ r.humidity|floatformat:0 }}%</dd></div>{% endif %}
+  {% if r.pressure is not None %}<div><dt>Pressure</dt><dd>{{ r.pressure|floatformat:1 }} kPa</dd></div>{% endif %}
+  {% if r.light is not None %}<div><dt>Light</dt><dd>{{ r.light|floatformat:0 }}</dd></div>{% endif %}
+  {% if r.sound is not None %}<div><dt>Sound</dt><dd>{{ r.sound|floatformat:0 }} dB</dd></div>{% endif %}
+  {% if r.battery is not None %}<div><dt>Battery</dt><dd>{{ r.battery|floatformat:2 }} V</dd></div>{% endif %}
+  {% if room.motion_seen %}<div><dt>Last motion</dt><dd>{{ room.motion_seen|date:"M j, g:i A" }}</dd></div>{% endif %}
+</dl>
+{% endif %}
+{% endwith %}
