@@ -2,11 +2,14 @@
 // Listens to RoomSensor broadcasts from the Nano and Feather sensors and shows them.
 // Tap a room for details; tap again to go back.
 // Goes dark when left alone; the first touch only wakes it.
+// Sends the readings on to an MQTT broker if Wi-Fi is set up in secrets.h.
 // In a room's details, hold the middle round button to adjust its temperature.
 #include <M5Unified.h>
 #include <NimBLEDevice.h>
 
+#include "net.h"
 #include "offsets.h"
+#include "publish.h"
 #include "rooms.h"
 #include "ui.h"
 
@@ -49,7 +52,7 @@ static void startScan() {
   scan->setActiveScan(false);                     // listen only
   scan->setMaxResults(0);                         // don't store results
   scan->setInterval(100);
-  scan->setWindow(99);
+  scan->setWindow(net::enabled() ? 50 : 99);      // leave radio time for Wi-Fi
   scan->start(0, false);                          // 0 = forever
 }
 
@@ -104,7 +107,9 @@ static bool handleButtons() {
 
 static void draw() {
   uint32_t now = millis();
-  if (selectedRoom < 0) ui::drawDashboard(canvas, rooms, now);
+  ui::Link mqtt = !net::enabled() ? ui::Link::Off
+                  : net::connected() ? ui::Link::Up : ui::Link::Down;
+  if (selectedRoom < 0) ui::drawDashboard(canvas, rooms, now, mqtt);
   else ui::drawDetail(canvas, rooms[selectedRoom], ROOMS[selectedRoom], now,
                       adjusting, saveFailed);
   canvas.pushSprite(0, 0);
@@ -159,6 +164,7 @@ void setup() {
   heardQueue = xQueueCreate(16, sizeof(Heard));
   NimBLEDevice::init("");
   startScan();
+  net::begin();
   lastActivity = millis();
   Serial.println("RoomMonitor listening");
 }
@@ -210,6 +216,15 @@ void loop() {
   if (screenOn && !adjusting && SCREEN_OFF_AFTER_MS > 0 &&
       millis() - lastActivity >= SCREEN_OFF_AFTER_MS) {
     screenOff();
+  }
+
+  if (net::connected()) {
+    static Publisher publisher;
+    static uint32_t lastConnect = 0;
+    uint32_t connect = net::connectCount();
+    publisher.update(rooms, millis(), connect != lastConnect,
+                     adjusting ? selectedRoom : -1, net::send);
+    lastConnect = connect;
   }
 
   if (!NimBLEDevice::getScan()->isScanning()) startScan();

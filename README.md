@@ -2,7 +2,7 @@
 
 Room environment sensors for the house, with one display that shows every room.
 
-Each sensor broadcasts its readings over Bluetooth LE every 10 seconds. An M5Stack Core2 listens and shows up to four rooms. There is no pairing, Wi-Fi or server.
+Each sensor broadcasts its readings over Bluetooth LE every 10 seconds. An M5Stack Core2 listens and shows up to four rooms. There is no pairing. If you set up Wi-Fi, the Core2 also sends the readings to an MQTT broker.
 
 | Folder | Runs on | Build with |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ The plain Feather nRF52840 Express has no sensors and won't work.
 
 ## Getting started
 
-1. Open `RoomMonitorCore2` in PlatformIO and upload it to the Core2.
+1. Open `RoomMonitorCore2` in PlatformIO and upload it to the Core2. To use MQTT, set up Wi-Fi first (see [MQTT](#mqtt)).
 2. Open a sensor sketch in the Arduino IDE. Install the board package and libraries listed at the top of the sketch, then upload it.
 3. Set the sensor's DIP switch to its room number. Each sensor needs a different one.
 
@@ -37,7 +37,7 @@ A 2-position DIP switch picks the room:
 | --- | --- | --- | --- |
 | off | off | 0 | Living room |
 | on | off | 1 | Bedroom |
-| off | on | 2 | Kitchen |
+| off | on | 2 | Back Door |
 | on | on | 3 | Garage |
 
 Each switch connects its pin to GND when it is on:
@@ -65,7 +65,7 @@ A PIR sensor also needs power. Check what voltage yours needs, and make sure its
 
 ## Settings
 
-Room names, starting temperature offsets, alert limits and low-battery levels, screen brightness and the screen-off time are in `RoomMonitorCore2/include/config.h`.
+Room names, MQTT topics, starting temperature offsets, alert limits and low-battery levels, screen brightness and the screen-off time are in `RoomMonitorCore2/include/config.h`.
 
 The boards warm their own sensors, which makes the temperature read high and the humidity read low. The Core2 corrects this with a temperature offset for each room, and adjusts the humidity to match.
 
@@ -108,17 +108,17 @@ The Nano's VIN pin needs at least 4.5 V, so one 3.7 V LiPo can't power it direct
 
 ## The display
 
-![Two Core2 screens. On the left, the main screen with four room tiles: Living room and Bedroom with yellow Motion labels, Kitchen in red marked Too hot, and Garage outlined in amber marked No signal. On the right, the Living room page with its readings and temperature graph.](docs/core2-screens.png)
+![Two Core2 screens. On the left, the main screen with four room tiles: Living room and Bedroom with yellow Motion labels, Back Door in red marked Too cold, and Garage outlined in amber marked No signal. On the right, the Living room page with its readings and temperature graph.](docs/core2-screens.png)
 
 *Sample readings, to show what each screen can look like.*
 
 ### Main screen (left)
 
-Each room has a tile with its temperature and humidity. The top line shows how many rooms are reporting. In the picture:
+Each room has a tile with its temperature and humidity. The top line shows how many rooms are reporting. If Wi-Fi is set up, it also shows **MQTT**: gray when connected to the broker, amber when not. In the picture:
 
 - **Living room** has a yellow **Motion** label, because its sensor saw movement in the last report.
 - **Bedroom** also has motion. The amber battery icon means its battery is low.
-- **Kitchen** is red because it is too hot. Too cold and too humid also turn a tile red. The warning takes the place of the Motion label, so open the room's page to check for motion.
+- **Back Door** is red because it is too cold. Too hot and too humid also turn a tile red. The warning takes the place of the Motion label, so open the room's page to check for motion.
 - **Garage** has an amber outline because nothing has been heard from it for more than 2 minutes. It shows the last temperature received and how long ago that was.
 
 A room that has never been heard shows "Waiting...".
@@ -143,6 +143,51 @@ Change this in `config.h`:
 - `SCREEN_OFF_AFTER_MS`: how long to wait, or `0` to stay on
 - `SCREEN_BRIGHTNESS`: brightness when awake, 1 to 255
 - `WAKE_FOR_ALERTS`: `true` lights the screen when a room gets too hot, too cold or too humid, or stops reporting. It is off by default, so problems show only when you wake the screen.
+
+## MQTT
+
+The Core2 can send every room's readings to an MQTT broker over Wi-Fi. The sensors don't need any changes.
+
+1. In `RoomMonitorCore2/include`, copy `secrets.example.h` to `secrets.h`.
+2. Put your Wi-Fi name and password in `secrets.h`. Git ignores this file. The Core2 only supports 2.4 GHz Wi-Fi.
+3. Set `MQTT_HOST` in `config.h` to your broker. It must accept connections without a username or password.
+4. Upload to the Core2.
+
+Without a Wi-Fi name, MQTT stays off and everything else works as usual.
+
+Each room has a location, set in `config.h`:
+
+| Room | Location |
+| --- | --- |
+| Living room | `diy/main/living` |
+| Bedroom | `diy/upper/bedroom` |
+| Back Door | `diy/main/outdoor` |
+| Garage | `diy/main/garage` |
+
+Each value is a plain text message under that location, for example `diy/upper/bedroom/temperature`:
+
+| Topic | Example | Meaning |
+| --- | --- | --- |
+| `temperature` | `71.4` | °F, with the offset applied |
+| `humidity` | `45.0` | Percent, corrected to match |
+| `pressure` | `101.3` | kPa |
+| `light` | `812` | Raw count, not lux |
+| `sound` | `42.0` | Average, relative dB |
+| `soundPeak` | `61.0` | Loudest, relative dB |
+| `vibration` | `0.035` | g |
+| `battery` | `3.91` | Volts, only if a battery is measured |
+| `motion` | `1` or `0` | Only if a PIR sensor is fitted |
+| `status` | `online` or `offline` | Offline after 2 minutes without a report |
+
+`motion` and `status` are sent when they change. The rest are sent once a minute. While a room is being calibrated, its readings are held back until you save or cancel.
+
+`diy/roommonitor/status` is `online` or `offline` for the Core2 itself. The broker sends `offline` if the Core2 disappears.
+
+All messages are retained, so a new subscriber gets the latest values right away. Check a room's `status` before trusting them. To watch everything:
+
+```
+mosquitto_sub -h alpha.local -t 'diy/#' -v
+```
 
 ## Broadcast format
 

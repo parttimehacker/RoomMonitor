@@ -83,7 +83,10 @@ inline void lowBatteryIcon(lgfx::LovyanGFX& g, int x, int y) {
   g.fillRect(x + 2, y + 2, 4, 7, color);
 }
 
-inline void drawDashboard(lgfx::LovyanGFX& g, const Room* rooms, uint32_t now) {
+enum class Link { Off, Down, Up };   // the MQTT connection
+
+inline void drawDashboard(lgfx::LovyanGFX& g, const Room* rooms, uint32_t now,
+                          Link mqtt = Link::Off) {
   g.fillScreen(rgb(g, BACKGROUND));
 
   int reporting = 0;
@@ -93,6 +96,9 @@ inline void drawDashboard(lgfx::LovyanGFX& g, const Room* rooms, uint32_t now) {
   }
   char s[32];
   text(g, "Room Monitor", 6, 6, &fonts::FreeSansBold9pt7b, TEXT);
+  if (mqtt != Link::Off) {
+    text(g, "MQTT", 136, 7, &fonts::Font2, mqtt == Link::Up ? MUTED : WARNING);
+  }
   snprintf(s, sizeof(s), "%d of %d reporting", reporting, ROOM_COUNT);
   text(g, s, 314, 6, &fonts::FreeSans9pt7b, MUTED, lgfx::top_right);
 
