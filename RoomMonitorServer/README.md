@@ -4,7 +4,7 @@ A Raspberry Pi server that saves every room's readings and shows them on a web p
 
 See the [main README](../README.md) for how the whole project fits together.
 
-![The room page on a computer and the main page on a phone, showing current values, graphs and a room marked as having no data.](../docs/server-screens.png)
+![The Analytics page on a computer, comparing the rooms' dew point and humidity, beside the main page and the Security page on a phone.](../docs/server-screens.png)
 
 *Sample readings.*
 
@@ -56,6 +56,8 @@ You should see `Connected to alpha.local, listening to 4 rooms`. Readings come o
 - The main page shows every room and refreshes itself every 15 seconds.
 - Each tile shows the temperature, humidity, dew point, motion and whether the room is **Dark**, **Dim** or **Bright**.
 - Select a room for its current values, graphs for the last day, week or month, and the daily low, high and average temperature.
+- **Security** shows motion, light and sound in every room now, and a list of the last 24 hours: when motion started and stopped, and when a sensor stopped reporting. Motion that pauses for less than 5 minutes counts as one visit.
+- **Analytics** compares the rooms: dew point, humidity, moisture in the air, and sound.
 - A gap in a graph means nothing was received at that time.
 - A room with no reading for 5 minutes is marked "No data for ...". So is one whose sensor the Core2 reports as offline.
 - On an iPhone, open the page in Safari and use **Share > Add to Home Screen**.
@@ -69,6 +71,12 @@ The four rooms from the Core2's `config.h` are already set up. To rename one or 
 Dew point is the temperature at which the air in a room would start to form condensation. It is worked out from temperature and humidity, so it covers all your saved readings, old ones included. Any surface colder than a room's dew point, such as a window on a cold night, will collect moisture.
 
 It is the fairest way to compare rooms, because it shows how much moisture is in the air no matter how warm the room is.
+
+Analytics also shows moisture as grams of water in each cubic meter of air.
+
+## Sound levels
+
+Sound is a relative number, so rooms can't be compared exactly, especially between a Nano and a Feather. **Loud** on the Security page means at least 10 dB above that room's own middle level for the last 24 hours. It says **Learning** until there is about an hour of readings.
 
 ## Light levels
 
@@ -112,7 +120,7 @@ venv/bin/python -c "import sqlite3; sqlite3.connect('data/roommonitor.sqlite3').
 
 ## Security
 
-This is meant for a home network. Anyone on the network can see the readings, and only the admin page needs a login. The connection isn't encrypted, so don't open it to the internet.
+This is meant for a home network. Anyone on the network can see the readings, and only the admin page needs a login. That includes the Security page, which shows when people were moving around. The connection isn't encrypted, so don't open it to the internet.
 
 ## Troubleshooting
 
@@ -141,7 +149,8 @@ This is meant for a home network. Anyone on the network can see the readings, an
 | `monitor/management/commands/collect.py` | Connects to the broker |
 | `monitor/collector.py` | Turns messages into database rows |
 | `monitor/models.py` | Rooms, readings and events (motion and status changes) |
-| `monitor/weather.py` | The dew point formula |
+| `monitor/weather.py` | The dew point and moisture formulas |
+| `monitor/activity.py` | Visits and loud rooms, for the Security page |
 | `monitor/views.py` | The pages, and the data for the graphs |
 | `monitor/static/monitor/graphs.js` | Draws the graphs |
 

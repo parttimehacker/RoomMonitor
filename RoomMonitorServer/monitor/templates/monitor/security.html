@@ -1,0 +1,6 @@
+{% extends "monitor/base.html" %}
+{% block title %}Security - Room Monitor{% endblock %}
+{% block body %}
+<header><a class="back" href="{% url 'home' %}">All rooms</a><h1>Security</h1></header>
+<main id="live" data-refresh="{% url 'security' %}?part">{% include "monitor/security_now.html" %}</main>
+{% endblock %}

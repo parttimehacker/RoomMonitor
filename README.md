@@ -2,7 +2,7 @@
 
 Room environment sensors for the house, with one display that shows every room.
 
-Each sensor broadcasts its readings over Bluetooth LE every 10 seconds. An M5Stack Core2 listens and shows up to four rooms. There is no pairing. If you set up Wi-Fi, the Core2 also sends the readings to an MQTT broker, and a Raspberry Pi can save them and show graphs on a web page.
+Each sensor broadcasts its readings over Bluetooth LE every 10 seconds. An M5Stack Core2 listens and shows up to four rooms. There is no pairing. If you set up Wi-Fi, the Core2 also sends the readings to an MQTT broker, and a Raspberry Pi can save them and show a web page with graphs, recent activity and comparisons between rooms.
 
 | Build guide | Runs on | Build with |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ You need one Core2 and at least one sensor. The two kinds of sensor work togethe
 2. Build a sensor: [RoomSensorNano](RoomSensorNano) or [RoomSensorFeather](RoomSensorFeather).
 3. Set the sensor's DIP switch to its room number. It should appear on the Core2 within about 10 seconds.
 4. [Calibrate the room](RoomMonitorCore2/README.md#calibrating-a-room), because the boards warm their own sensors.
-5. For history and graphs, set up [RoomMonitorServer](RoomMonitorServer).
+5. For history, graphs, security and analytics pages, set up [RoomMonitorServer](RoomMonitorServer).
 
 ## Room numbers
 

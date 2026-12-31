@@ -1,0 +1,20 @@
+<div class="scroll"><table>
+  <thead><tr><th scope="col">Room</th><th scope="col">Temp</th><th scope="col">Humidity</th><th scope="col">Dew point</th><th scope="col">Moisture</th></tr></thead>
+  <tbody>
+  {% for room in rooms %}
+    <tr>
+      <th scope="row"><a href="{% url 'room' room.pk %}">{{ room.name }}</a></th>
+      {% with r=room.reading %}
+      {% if not r %}<td colspan="4" class="muted">Waiting for data</td>
+      {% elif room.quiet %}<td colspan="4" class="muted">No data for {{ r.time|timesince }}</td>
+      {% else %}
+      <td>{% if r.temperature is not None %}{{ r.temperature|floatformat:1 }}°{% endif %}</td>
+      <td>{% if r.humidity is not None %}{{ r.humidity|floatformat:0 }}%{% endif %}</td>
+      <td>{% if r.dew_point is not None %}{{ r.dew_point|floatformat:1 }}°{% endif %}</td>
+      <td>{% if r.moisture is not None %}{{ r.moisture|floatformat:1 }} g/m³{% endif %}</td>
+      {% endif %}{% endwith %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="note">Surfaces colder than a room's dew point, such as windows, will collect moisture.</p>

@@ -5,9 +5,10 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 
+from .activity import recent_activity
 from .collector import Collector
 from .models import Event, Reading, Room
-from .weather import dew_point
+from .weather import dew_point, moisture
 
 
 class CollectorTests(TestCase):
@@ -69,6 +70,7 @@ class DewPointTests(TestCase):
             self.assertAlmostEqual(dew_point(temperature, humidity), expected, delta=0.3)
 
     def test_missing_or_impossible_values(self):
+        self.assertAlmostEqual(moisture(68, 50), 8.65, delta=0.1)
         for values in ((None, 45), (70, None), (70, 0), (70, 101)):
             self.assertIsNone(dew_point(*values))
 
@@ -124,7 +126,58 @@ class PageTests(TestCase):
         self.add(1, 70)
         for name, length in (("day", 289), ("week", 337), ("month", 361)):
             data = self.client.get(f"/rooms/{self.room.pk}/history.json?range={name}").json()
-            self.assertEqual(len(data["times"]), len(data["series"]["temperature"]))
+            self.assertEqual(len(data["times"]), len(data["series"]["temperature"][0]["values"]))
             self.assertAlmostEqual(len(data["times"]), length, delta=1)
         data = self.client.get(f"/rooms/{self.room.pk}/history.json").json()
-        self.assertEqual([v for v in data["series"]["temperature"] if v is not None], [60, 70])
+        line = data["series"]["temperature"][0]["values"]
+        self.assertEqual([v for v in line if v is not None], [60, 70])
+        self.assertEqual((min(day["low"] for day in data["days"]), data["days"][0]["high"]), (60, 70))
+
+    def test_analytics(self):
+        self.assertContains(self.client.get("/analytics/"), "Waiting for data", count=4)
+        self.add(1, 70)
+        self.assertContains(self.client.get("/analytics/"), "47.7°")
+        data = self.client.get("/analytics/history.json?range=week").json()
+        self.assertEqual(sorted(data["series"]), ["dew_point", "humidity", "sound"])
+        self.assertEqual([line["name"] for line in data["series"]["sound"]],
+                         ["Living room", "Bedroom", "Back Door", "Garage"])
+
+
+class SecurityTests(TestCase):
+    def setUp(self):
+        self.room = Room.objects.get(topic="diy/main/living")
+        self.now = timezone.now()
+
+    def event(self, minutes, on, kind="motion"):
+        Event.objects.create(room=self.room, time=self.now - timedelta(minutes=minutes), kind=kind, on=on)
+
+    def test_page_with_no_data(self):
+        page = self.client.get("/security/")
+        self.assertContains(page, "Waiting for data", count=4)
+        self.assertContains(page, "Nothing yet")
+
+    def test_close_motion_is_one_visit(self):
+        for minutes, on in ((60, True), (58, False), (55, True), (50, False), (30, True), (29, False)):
+            self.event(minutes, on)
+        self.event(10, False, "status")
+        found = recent_activity(self.now - timedelta(days=1))
+        self.assertEqual([entry["kind"] for entry in found], ["status", "motion", "motion"])
+        self.assertEqual(found[2]["end"], self.now - timedelta(minutes=50))
+        self.assertContains(self.client.get("/security/"), "sensor stopped reporting")
+
+    def test_motion_still_going(self):
+        Room.objects.filter(pk=self.room.pk).update(motion=True)
+        self.event(3, True)
+        self.assertTrue(recent_activity(self.now - timedelta(days=1))[0]["active"])
+
+    def test_loud_is_compared_with_the_room_itself(self):
+        def add(minutes, sound):
+            Reading.objects.create(room=self.room, time=self.now - timedelta(minutes=minutes), sound=sound)
+
+        add(1, 35)
+        self.assertContains(self.client.get("/security/"), "Learning")
+        for minutes in range(2, 90):
+            add(minutes, 20)
+        self.assertContains(self.client.get("/security/"), "Loud")
+        add(0, 25)
+        self.assertContains(self.client.get("/security/"), "Normal")

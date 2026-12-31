@@ -1,0 +1,13 @@
+{% extends "monitor/base.html" %}
+{% load static %}
+{% block title %}Analytics - Room Monitor{% endblock %}
+{% block body %}
+<header><a class="back" href="{% url 'home' %}">All rooms</a><h1>Analytics</h1></header>
+<main>
+  <section id="live" data-refresh="{% url 'analytics' %}?part">{% include "monitor/analytics_now.html" %}</section>
+  <section id="history" data-graphs="dew_point humidity sound" data-url="{% url 'analytics_history' %}">
+    {% include "monitor/graphs.html" %}
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{% static 'monitor/graphs.js' %}" defer></script>{% endblock %}

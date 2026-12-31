@@ -4,14 +4,9 @@
 {% block body %}
 <header><a class="back" href="{% url 'home' %}">All rooms</a><h1>{{ room.name }}</h1></header>
 <main>
-  <section id="live" data-refresh="{% url 'room' room.pk %}?now">{% include "monitor/now.html" %}</section>
-  <section id="history" data-url="{% url 'history' room.pk %}">
-    <div class="ranges" role="group" aria-label="Time range">
-      <button type="button" data-range="day" aria-pressed="true">Day</button>
-      <button type="button" data-range="week" aria-pressed="false">Week</button>
-      <button type="button" data-range="month" aria-pressed="false">Month</button>
-    </div>
-    <div id="graphs"></div>
+  <section id="live" data-refresh="{% url 'room' room.pk %}?part">{% include "monitor/now.html" %}</section>
+  <section id="history" data-graphs="temperature humidity dew_point pressure light sound" data-url="{% url 'room_history' room.pk %}">
+    {% include "monitor/graphs.html" %}
     <h2>Temperature by day</h2>
     <div class="scroll"><table>
       <thead><tr><th scope="col">Day</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Average</th><th scope="col">Humidity</th></tr></thead>

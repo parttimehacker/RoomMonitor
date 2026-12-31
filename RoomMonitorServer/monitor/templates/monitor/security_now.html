@@ -1,0 +1,31 @@
+<div class="scroll"><table class="status">
+  <thead><tr><th scope="col">Room</th><th scope="col">Motion</th><th scope="col">Light</th><th scope="col">Sound</th></tr></thead>
+  <tbody>
+  {% for room in rooms %}
+    <tr>
+      <th scope="row"><a href="{% url 'room' room.pk %}">{{ room.name }}</a></th>
+      {% if not room.reading %}<td colspan="3" class="muted">Waiting for data</td>
+      {% elif room.quiet %}<td colspan="3" class="muted">No data for {{ room.reading.time|timesince }}</td>
+      {% else %}
+      <td>{% if room.moving %}<span class="motion">Motion</span>{% elif room.motion is None %}<span class="muted">No sensor</span>{% else %}None{% endif %}</td>
+      <td>{% if room.light %}{% include "monitor/bulb.html" with level=room.light %}{% else %}<span class="muted">Unknown</span>{% endif %}</td>
+      <td>{% if room.sound == "Loud" %}<strong>Loud</strong>{% elif room.sound %}Normal{% else %}<span class="muted">Learning</span>{% endif %}</td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<h2 class="section">Last 24 hours</h2>
+{% if activity %}
+<ul class="activity">
+  {% for entry in activity %}
+  <li>
+    <span class="when">{% if entry.start|date:"Y-m-d" != today|date:"Y-m-d" %}{{ entry.start|date:"D" }} {% endif %}{{ entry.start|time:"g:i A" }}</span>
+    <span><strong>{{ entry.room.name }}</strong>
+    {% if entry.kind == "status" %}{% if entry.online %}sensor is reporting again{% else %}sensor stopped reporting{% endif %}
+    {% elif entry.active %}motion, still going
+    {% else %}motion{% if entry.end|date:"H:i" != entry.start|date:"H:i" %} until {{ entry.end|time:"g:i A" }}{% endif %}{% endif %}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}<p class="empty">Nothing yet.</p>{% endif %}

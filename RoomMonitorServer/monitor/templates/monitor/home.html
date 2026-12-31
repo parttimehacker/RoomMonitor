@@ -1,5 +1,9 @@
 {% extends "monitor/base.html" %}
 {% block body %}
 <header><h1>Room Monitor</h1></header>
-<main id="live" class="tiles" data-refresh="{% url 'home' %}?tiles">{% include "monitor/tiles.html" %}</main>
+<main id="live" class="tiles" data-refresh="{% url 'home' %}?part">{% include "monitor/tiles.html" %}</main>
+<nav class="tiles more" aria-label="More">
+  <a class="tile" href="{% url 'security' %}"><h2>Security</h2><p>Motion, light and sound now, and recent activity</p></a>
+  <a class="tile" href="{% url 'analytics' %}"><h2>Analytics</h2><p>Dew point, moisture and sound, compared by room</p></a>
+</nav>
 {% endblock %}

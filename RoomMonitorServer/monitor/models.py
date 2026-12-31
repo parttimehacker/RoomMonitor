@@ -5,7 +5,7 @@ from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
 
-from .weather import dew_point
+from .weather import dew_point, moisture
 
 # Readings normally arrive once a minute.
 STALE_AFTER = timedelta(minutes=5)
@@ -77,6 +77,10 @@ class Reading(models.Model):
     @property
     def dew_point(self):
         return dew_point(self.temperature, self.humidity)
+
+    @property
+    def moisture(self):
+        return moisture(self.temperature, self.humidity)
 
     @property
     def stale(self):

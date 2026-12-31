@@ -1,12 +1,13 @@
-// Draws one line graph for each measurement on a room's page.
-const GRAPHS = [
-  { key: "temperature", title: "Temperature", unit: "°F", digits: 1, minSpan: 4 },
-  { key: "humidity", title: "Humidity", unit: "%", digits: 0, minSpan: 10 },
-  { key: "dew_point", title: "Dew point", unit: "°F", digits: 1, minSpan: 4 },
-  { key: "pressure", title: "Pressure", unit: "kPa", digits: 1, minSpan: 1 },
-  { key: "light", title: "Light", unit: "raw count", digits: 0, minSpan: 20 },
-  { key: "sound", title: "Sound", unit: "relative dB", digits: 0, minSpan: 10 },
-];
+// Draws line graphs. A room's page has one line in each; Analytics has one per room.
+const GRAPHS = {
+  temperature: { title: "Temperature", unit: "°F", digits: 1, minSpan: 4 },
+  humidity: { title: "Humidity", unit: "%", digits: 0, minSpan: 10 },
+  dew_point: { title: "Dew point", unit: "°F", digits: 1, minSpan: 4 },
+  pressure: { title: "Pressure", unit: "kPa", digits: 1, minSpan: 1 },
+  light: { title: "Light", unit: "raw count", digits: 0, minSpan: 20 },
+  sound: { title: "Sound", unit: "relative dB", digits: 0, minSpan: 10 },
+};
+const COLORS = 8;   // --series-1 to --series-8 in style.css
 const HEIGHT = 180, LEFT = 44, RIGHT = 10, TOP = 12, BOTTOM = 24;
 const section = document.getElementById("history");
 const holder = document.getElementById("graphs");
@@ -60,14 +61,27 @@ function tickLabel(t) {
   return t.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-function drawGraph(graph) {
-  const values = data.series[graph.key];
-  const known = values.filter((v) => v !== null);
-  if (!known.length) return;
+function drawGraph(key) {
+  const graph = GRAPHS[key];
+  // The color comes from the room's place in the list, so it is the same in every graph.
+  const lines = data.series[key]
+    .map((line, i) => ({ ...line, color: `var(--series-${(i % COLORS) + 1})` }))
+    .filter((line) => line.values.some((v) => v !== null));
+  if (!lines.length) return;
+  const many = data.series[key].length > 1;
+  const known = lines.flatMap((line) => line.values).filter((v) => v !== null);
 
   const box = element("div", "", holder, "graph");
   const heading = element("h2", graph.title + " ", box);
   element("span", graph.unit, heading);
+  if (many) {
+    const legend = element("p", "", box, "legend");
+    for (const line of lines) {
+      const item = element("span", "", legend);
+      element("i", "", item).style.background = line.color;
+      item.append(line.name);
+    }
+  }
 
   const width = box.clientWidth - 24;
   const { times } = data;
@@ -92,35 +106,49 @@ function drawGraph(graph) {
   }
 
   // A gap in the data breaks the line. A lone point still shows as a dot.
-  let path = "", drawing = false;
-  values.forEach((v, i) => {
-    if (v !== null) path += `${drawing ? "L" : "M"}${x(times[i]).toFixed(1)} ${y(v).toFixed(1)}`;
-    if (v !== null && !drawing && (values[i + 1] ?? null) === null) path += "h0.01";
-    drawing = v !== null;
-  });
-  svg("path", { class: "data", d: path }, picture);
+  for (const { values, color } of lines) {
+    let path = "", drawing = false;
+    values.forEach((v, i) => {
+      if (v !== null) path += `${drawing ? "L" : "M"}${x(times[i]).toFixed(1)} ${y(v).toFixed(1)}`;
+      if (v !== null && !drawing && (values[i + 1] ?? null) === null) path += "h0.01";
+      drawing = v !== null;
+    });
+    svg("path", { class: "data", d: path }, picture).style.stroke = color;
+  }
 
   const cursor = svg("line", { class: "cursor", y1: TOP, y2: HEIGHT - BOTTOM }, picture);
-  const dot = svg("circle", { class: "dot", r: 5 }, picture);
+  const dots = lines.map((line) => {
+    const dot = svg("circle", { class: "dot", r: 5 }, picture);
+    dot.style.fill = line.color;
+    return dot;
+  });
   const tip = element("div", "", box, "tip");
-  const tipValue = element("strong", "", tip);
-  const tipTime = element("span", "", tip);
-  const points = values.map((v, i) => i).filter((i) => values[i] !== null);
+  const points = times.map((_, i) => i).filter((i) => lines.some((line) => line.values[i] !== null));
   let current = points.length - 1;
 
   function hide() {
-    for (const node of [cursor, dot]) node.style.display = "none";
+    for (const node of [cursor, ...dots]) node.style.display = "none";
     tip.hidden = true;
   }
   function point(n) {
     current = Math.max(0, Math.min(points.length - 1, n));
     const i = points[current], at = x(times[i]);
-    for (const node of [cursor, dot]) node.style.display = "";
+    cursor.style.display = "";
     cursor.setAttribute("x1", at); cursor.setAttribute("x2", at);
-    dot.setAttribute("cx", at); dot.setAttribute("cy", y(values[i]));
-    tipValue.textContent = show(values[i]);
-    tipTime.textContent = new Date(times[i] * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    tip.replaceChildren();
+    lines.forEach((line, n) => {
+      const v = line.values[i];
+      dots[n].style.display = v === null ? "none" : "";
+      if (v === null) return;
+      dots[n].setAttribute("cx", at); dots[n].setAttribute("cy", y(v));
+      const row = element("div", "", tip);
+      if (many) element("i", "", row).style.background = line.color;
+      element("strong", show(v), row);
+      if (many) row.append(` ${line.name}`);
+    });
+    element("span", new Date(times[i] * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), tip);
     tip.hidden = false;
+    tip.style.top = `${picture.getBoundingClientRect().top - box.getBoundingClientRect().top}px`;
     const left = at + 24 + tip.offsetWidth > width ? at - tip.offsetWidth : at + 24;
     tip.style.left = `${Math.max(4, left)}px`;
   }
@@ -147,7 +175,7 @@ function drawGraph(graph) {
 function draw() {
   if (!data) return;
   holder.replaceChildren();
-  GRAPHS.forEach(drawGraph);
+  section.dataset.graphs.split(" ").forEach(drawGraph);
   if (!holder.children.length) element("p", "No readings in this period yet.", holder, "empty");
 }
 
@@ -165,6 +193,7 @@ async function load() {
   }
   draw();
   const body = document.getElementById("days");
+  if (!body) return;
   body.replaceChildren();
   for (const day of data.days) {
     const row = element("tr", "", body);
