@@ -1,12 +1,15 @@
 // RoomSensorNano - broadcasts room conditions over Bluetooth LE.
 // Board:     Arduino Nano 33 BLE Sense (Rev1)
 // Libraries: ArduinoBLE, Arduino_HTS221, Arduino_LPS22HB,
-//            Arduino_APDS9960, Arduino_LSM9DS1
+//            Arduino_APDS9960, Arduino_LSM9DS1,
+//            Adafruit SSD1306 (accept its dependencies)
 //            (PDM, for the microphone, comes with the board package)
 //
 // The room number (0-3) comes from a 2-position DIP switch, so every
 // board runs this same sketch. Wire each switch between its pin and GND.
 // ON = 1. No resistors needed.
+//
+// An SSD1306 display is optional: SDA to A4, SCL to A5, power to 3V3.
 //
 // Nothing connects to this board. Readings travel inside its
 // advertisements, so one M5Stack Core2 can hear many rooms.
@@ -19,6 +22,9 @@
 #include <Arduino_APDS9960.h>
 #include <Arduino_LSM9DS1.h>
 #include <PDM.h>
+#include <nrf.h>
+
+#include "board_status.h"
 
 const int DIP_PIN_1 = 3;              // switch 1, worth 1
 const int DIP_PIN_2 = 4;              // switch 2, worth 2
@@ -33,6 +39,17 @@ const int PIR_PIN = -1;               // set to 2 if you add PIR motion sensors
 const int BATTERY_PIN = -1;
 const uint32_t R_TOP_K = 100;         // in thousands of ohms
 const uint32_t R_BOTTOM_K = 100;
+
+// Corrects this board's light reading, so boards in the same light agree.
+// See "Light calibration" in the README. 1.0 = no correction.
+const float LIGHT_SCALE = 1.0;
+
+const char VERSION[] = "1.4";         // change this when you change the sketch
+
+// The optional SSD1306 display turns off after this long, to save power and
+// wear. Press reset, or change the room, to see it again. 0 = always on.
+// It stays on while anything is wrong.
+const unsigned long DISPLAY_OFF_AFTER_MS = 5 * 60 * 1000UL;
 
 const unsigned long UPDATE_MS = 10000;
 const uint16_t COMPANY_ID = 0xFFFF;   // reserved for testing, not for products
@@ -49,7 +66,7 @@ struct __attribute__((packed)) Payload {
   int16_t  temperature;   // 0.01 F
   uint16_t humidity;      // 0.01 %
   uint16_t pressure;      // 0.1 hPa
-  uint16_t light;         // raw sensor counts, not lux
+  uint16_t light;         // sensor counts, not lux
   uint16_t soundAverage;  // 0.1 dB, relative (not calibrated)
   uint16_t soundPeak;     // 0.1 dB, loudest 1/60 second or so
   uint16_t vibration;     // 0.001 g, strongest movement of the board
@@ -60,7 +77,46 @@ struct __attribute__((packed)) Payload {
 // Global on purpose: ArduinoBLE keeps a pointer to this data.
 Payload payload = {'R', 'S', 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, NO_PIR, 0};
 
+// ---- Identification and status ---------------------------------------
+
+extern "C" uint32_t mbed_heap_size;    // from the board package
+
+BoardStatus board;
+bool broadcasting = false;
+
+const SensorCheck SENSORS[] = {
+  {"Temp", 0x5F}, {"Press", 0x5C}, {"Light", 0x39}, {"Move", 0x6B},
+};
+
+// The sensors have their own I2C bus, separate from the display's.
+bool sensorAnswers(uint8_t address) {
+  Wire1.beginTransmission(address);
+  return Wire1.endTransmission() == 0;
+}
+
+// The processor's own thermometer, in quarter degrees.
+float chipCelsius() {
+  NRF_TEMP->EVENTS_DATARDY = 0;
+  NRF_TEMP->TASKS_START = 1;
+  unsigned long start = micros();
+  while (!NRF_TEMP->EVENTS_DATARDY && micros() - start < 1000) {}
+  float celsius = NRF_TEMP->TEMP / 4.0f;
+  NRF_TEMP->TASKS_STOP = 1;
+  return celsius;
+}
+
+const char* restartReason() {
+  uint32_t reason = NRF_POWER->RESETREAS;
+  NRF_POWER->RESETREAS = 0xFFFFFFFF;  // clear it for next time
+  if (reason & POWER_RESETREAS_RESETPIN_Msk) return "Reset button";
+  if (reason & POWER_RESETREAS_DOG_Msk)      return "Watchdog";
+  if (reason & POWER_RESETREAS_LOCKUP_Msk)   return "Crash";
+  if (reason & POWER_RESETREAS_SREQ_Msk)     return "Upload/restart";
+  return "Power on";
+}
+
 void fail(const char* message) {
+  board.showFailure(message);
   while (true) {
     Serial.println(message);
     digitalWrite(LED_BUILTIN, HIGH);
@@ -116,6 +172,8 @@ uint16_t toDecibels10(float energy) {
   return (uint16_t)lround(100.0f * log10f(energy));   // 10 log10, in 0.1 dB
 }
 
+bool microphoneWorking = false;
+
 void collectSound() {
   noInterrupts();
   float sum = energySum;
@@ -126,6 +184,7 @@ void collectSound() {
   blockCount = 0;
   interrupts();
 
+  microphoneWorking = count > 0;
   if (count == 0) return;             // keep the last values
   payload.soundAverage = toDecibels10(sum / count);
   payload.soundPeak = toDecibels10(peak);
@@ -166,15 +225,32 @@ void collectMovement() {
 
 // ---- Everything else -------------------------------------------------
 
+// The library's own settings read too high in a bright room. These match the
+// Feather: 4x gain and a 100 ms reading, which allows counts up to 36900.
+bool setUpLight() {
+  const uint8_t settings[][2] = {{0x81, 220}, {0x8F, 0x01}};    // time, gain
+  for (auto& setting : settings) {
+    Wire1.beginTransmission(0x39);
+    Wire1.write(setting, 2);
+    if (Wire1.endTransmission() != 0) return false;
+  }
+  return true;
+}
+
+uint16_t scaleLight(long count) {
+  return (uint16_t)constrain(lroundf(count * LIGHT_SCALE), 0L, 65535L);
+}
+
 uint16_t readLight() {
   unsigned long start = millis();
   while (!APDS.colorAvailable()) {
     if (millis() - start > 500) return payload.light;   // keep last value
+    sampleMovement();                 // keep watching while it measures
     delay(5);
   }
   int r, g, b, clear;
   APDS.readColor(r, g, b, clear);
-  return (uint16_t)constrain(clear, 0, 65535);
+  return scaleLight(clear);
 }
 
 uint16_t readBatteryMv() {
@@ -203,7 +279,7 @@ void updateReadings() {
 
   BLE.stopAdvertise();
   BLE.setManufacturerData(COMPANY_ID, (const uint8_t*)&payload, sizeof(payload));
-  BLE.advertise();
+  broadcasting = BLE.advertise();
 
   Serial.print("room ");        Serial.print(payload.room);
   Serial.print("  temp F ");    Serial.print(temperature, 1);
@@ -222,6 +298,18 @@ void updateReadings() {
 
 unsigned long lastUpdate = 0;
 
+void updateStatus() {
+  BoardState state = {};
+  state.room = readRoom();
+  state.broadcasting = broadcasting;
+  state.microphone = microphoneWorking;
+  state.pirFitted = PIR_PIN >= 0;
+  state.motion = payload.motion == 1;
+  state.sent = payload.sequence;
+  state.batteryMv = payload.batteryMv;
+  board.update(state);
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(LED_BUILTIN, OUTPUT);
@@ -229,9 +317,13 @@ void setup() {
   pinMode(DIP_PIN_2, INPUT_PULLUP);
   if (PIR_PIN >= 0) pinMode(PIR_PIN, INPUT);
 
-  if (!HTS.begin())  fail("Temperature/humidity sensor failed");
+  board.begin({"Nano 33 BLE Sense", "Nano 33 BLE", VERSION, __DATE__, restartReason(),
+               SENSORS, 4, sensorAnswers, DISPLAY_OFF_AFTER_MS, mbed_heap_size,
+               chipCelsius}, readRoom());
+
+  if (!HTS.begin())  fail("Temperature and humidity sensor failed");
   if (!BARO.begin()) fail("Pressure sensor failed");
-  if (!APDS.begin()) fail("Light sensor failed");
+  if (!APDS.begin() || !setUpLight()) fail("Light sensor failed");
   if (!IMU.begin())  fail("Motion sensor failed");
   if (!BLE.begin())  fail("Bluetooth failed");
 
@@ -249,5 +341,7 @@ void loop() {
   if (millis() - lastUpdate >= UPDATE_MS) {
     lastUpdate = millis();
     updateReadings();
+    updateStatus();
   }
+  board.run();
 }

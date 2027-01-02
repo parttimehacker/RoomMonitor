@@ -23,10 +23,10 @@ class Room(models.Model):
 
     # Raw sensor counts. The Nano reads about five times higher than the Feather.
     dim_from = models.PositiveIntegerField(
-        "dim from", default=30, help_text="Light count. Below this is Dark. Try 30 for a Nano, 6 for a Feather."
+        "dim from", default=60, help_text="Light count. Below this is Dark. Try 60."
     )
     bright_from = models.PositiveIntegerField(
-        "bright from", default=1000, help_text="Light count. Try 1000 for a Nano, 200 for a Feather."
+        "bright from", default=2000, help_text="Light count. Try 2000."
     )
 
     # Kept up to date by the collector. Empty means not known yet.

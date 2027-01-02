@@ -4,7 +4,8 @@
 //
 // Board:     Adafruit Feather nRF52840 Sense ("Adafruit nRF52" package)
 // Libraries: Adafruit APDS9960, Adafruit BMP280, Adafruit SHT31,
-//            Adafruit LSM6DS, Adafruit NeoPixel (accept their dependencies)
+//            Adafruit LSM6DS, Adafruit NeoPixel, Adafruit SSD1306
+//            (accept their dependencies)
 //            Bluetooth and microphone support come with the board package.
 //
 // The plain Feather nRF52840 Express has no sensors and won't work.
@@ -13,6 +14,8 @@
 // Wire switch 1 between pin 5 and GND, and switch 2 between pin 6 and GND.
 // ON = 1. No resistors needed. (Pins 3 and 4, used on the Nano, are taken
 // on this board.)
+//
+// An SSD1306 display is optional: SDA to SDA, SCL to SCL, power to 3V3.
 //
 // The microphone is used only to measure loudness. No audio is
 // stored or sent.
@@ -27,6 +30,8 @@
 #include <PDM.h>
 #include <bluefruit.h>
 
+#include "board_status.h"
+
 const int DIP_PIN_1 = 5;              // switch 1, worth 1
 const int DIP_PIN_2 = 6;              // switch 2, worth 2
 const int PIR_PIN = 9;               // set to 9 if you add a PIR motion sensor
@@ -35,6 +40,17 @@ const int PIR_PIN = 9;               // set to 9 if you add a PIR motion sensor
 // has the wiring built in. Leave at -1 with no battery: the reading would be
 // meaningless. While on USB power it shows the charging voltage.
 const int BATTERY_PIN = PIN_VBAT;
+
+// Corrects this board's light reading, so boards in the same light agree.
+// See "Light calibration" in the README. 1.0 = no correction.
+const float LIGHT_SCALE = 1.0;
+
+const char VERSION[] = "1.4";         // change this when you change the sketch
+
+// The optional SSD1306 display turns off after this long, to save power and
+// wear. Press reset, or change the room, to see it again. 0 = always on.
+// It stays on while anything is wrong.
+const unsigned long DISPLAY_OFF_AFTER_MS = 5 * 60 * 1000UL;
 
 const unsigned long UPDATE_MS = 10000;
 const uint16_t COMPANY_ID = 0xFFFF;   // reserved for testing, not for products
@@ -51,7 +67,7 @@ struct __attribute__((packed)) Payload {
   int16_t  temperature;   // 0.01 F
   uint16_t humidity;      // 0.01 %
   uint16_t pressure;      // 0.1 hPa
-  uint16_t light;         // raw sensor counts, not lux
+  uint16_t light;         // sensor counts, not lux
   uint16_t soundAverage;  // 0.1 dB, relative (not calibrated)
   uint16_t soundPeak;     // 0.1 dB, loudest 1/60 second or so
   uint16_t vibration;     // 0.001 g, strongest movement of the board
@@ -69,7 +85,32 @@ Adafruit_LSM6DS3TRC imuNew;           // boards made since
 Adafruit_LSM6DS* imu = nullptr;       // whichever one is fitted
 Adafruit_NeoPixel pixel(1, PIN_NEOPIXEL, NEO_GRB + NEO_KHZ800);
 
+// ---- Identification and status ---------------------------------------
+
+BoardStatus board;
+bool broadcasting = false;
+
+const SensorCheck SENSORS[] = {
+  {"Temp", 0x44}, {"Press", 0x77}, {"Light", 0x39}, {"Move", 0x6A},
+};
+
+// The sensors and the display share one I2C bus on this board.
+bool sensorAnswers(uint8_t address) {
+  Wire.beginTransmission(address);
+  return Wire.endTransmission() == 0;
+}
+
+const char* restartReason() {
+  uint32_t reason = readResetReason();
+  if (reason & POWER_RESETREAS_RESETPIN_Msk) return "Reset button";
+  if (reason & POWER_RESETREAS_DOG_Msk)      return "Watchdog";
+  if (reason & POWER_RESETREAS_LOCKUP_Msk)   return "Crash";
+  if (reason & POWER_RESETREAS_SREQ_Msk)     return "Upload/restart";
+  return "Power on";
+}
+
 void fail(const char* message) {
+  board.showFailure(message);
   while (true) {
     Serial.println(message);
     digitalWrite(LED_RED, HIGH);
@@ -125,6 +166,8 @@ uint16_t toDecibels10(float energy) {
   return (uint16_t)lround(100.0f * log10f(energy));   // 10 log10, in 0.1 dB
 }
 
+bool microphoneWorking = false;
+
 void collectSound() {
   NVIC_DisableIRQ(PDM_IRQn);          // pause only the microphone interrupt
   float sum = energySum;
@@ -135,6 +178,7 @@ void collectSound() {
   blockCount = 0;
   NVIC_EnableIRQ(PDM_IRQn);
 
+  microphoneWorking = count > 0;
   if (count == 0) return;             // keep the last values
   payload.soundAverage = toDecibels10(sum / count);
   payload.soundPeak = toDecibels10(peak);
@@ -174,11 +218,15 @@ void collectMovement() {
 
 // ---- Everything else -------------------------------------------------
 
+uint16_t scaleLight(long count) {
+  return (uint16_t)constrain(lroundf(count * LIGHT_SCALE), 0L, 65535L);
+}
+
 uint16_t readLight() {
   if (!apds.colorDataReady()) return payload.light;     // keep last value
   uint16_t r, g, b, clear;
   apds.getColorData(&r, &g, &b, &clear);
-  return clear;
+  return scaleLight(clear);
 }
 
 uint16_t readBatteryMv() {
@@ -201,7 +249,8 @@ void broadcast() {
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAG_LE_GENERAL_DISC_MODE |
                                  BLE_GAP_ADV_FLAG_BR_EDR_NOT_SUPPORTED);
   Bluefruit.Advertising.addManufacturerData(data, sizeof(data));
-  if (!Bluefruit.Advertising.start(0)) Serial.println("Broadcast failed");
+  broadcasting = Bluefruit.Advertising.start(0);
+  if (!broadcasting) Serial.println("Broadcast failed");
 }
 
 void updateReadings() {
@@ -213,6 +262,7 @@ void updateReadings() {
     // "No signal" if this lasts more than 2 minutes.
     Serial.println("Sensor read failed");
     if (Bluefruit.Advertising.isRunning()) Bluefruit.Advertising.stop();
+    broadcasting = false;
     return;
   }
   float temperature = celsius * 9 / 5 + 32;
@@ -245,6 +295,18 @@ void updateReadings() {
 
 unsigned long lastUpdate = 0;
 
+void updateStatus() {
+  BoardState state = {};
+  state.room = readRoom();
+  state.broadcasting = broadcasting;
+  state.microphone = microphoneWorking;
+  state.pirFitted = PIR_PIN >= 0;
+  state.motion = payload.motion == 1;
+  state.sent = payload.sequence;
+  state.batteryMv = payload.batteryMv;
+  board.update(state);
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(LED_RED, OUTPUT);
@@ -257,9 +319,15 @@ void setup() {
   pinMode(DIP_PIN_2, INPUT_PULLUP);
   if (PIR_PIN >= 0) pinMode(PIR_PIN, INPUT);
 
-  if (!sht.begin())  fail("Temperature/humidity sensor failed");
+  board.begin({"Feather nRF52840 Sense", "Feather Sense", VERSION, __DATE__, restartReason(),
+               SENSORS, 4, sensorAnswers, DISPLAY_OFF_AFTER_MS, (uint32_t)dbgHeapTotal(),
+               readCPUTemperature}, readRoom());
+
+  if (!sht.begin())  fail("Temperature and humidity sensor failed");
   if (!bmp.begin())  fail("Pressure sensor failed");
   if (!apds.begin()) fail("Light sensor failed");
+  apds.setADCGain(APDS9960_AGAIN_4X);  // the same settings as the Nano, which
+  apds.setADCIntegrationTime(100);      // allow counts up to 36900
   apds.enableColor(true);
 
   if (imuNew.begin_I2C())      imu = &imuNew;
@@ -286,6 +354,8 @@ void loop() {
   if (millis() - lastUpdate >= UPDATE_MS) {
     lastUpdate = millis();
     updateReadings();
+    updateStatus();
   }
+  board.run();
   delay(5);                           // lets the chip rest, so it runs cooler
 }

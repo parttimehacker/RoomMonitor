@@ -80,12 +80,9 @@ Sound is a relative number, so rooms can't be compared exactly, especially betwe
 
 ## Light levels
 
-The light sensor gives a raw count, and the Nano's reads about five times higher than the Feather's in the same light. So each room has its own limits, on its admin page under **Dim from** and **Bright from**. Good starting points are:
+Each room has its own limits, on its admin page under **Dim from** and **Bright from**. Good starting points for both the Nano and the Feather are **60** and **2000**.
 
-| Sensor | Dim from | Bright from |
-| --- | --- | --- |
-| Nano | `30` | `1000` |
-| Feather | `6` | `200` |
+These are for sensor sketches from version 1.4 on. Older versions used a different scale: 30 and 1000 for a Nano, 6 and 200 for a Feather. After you update a sensor, change its room's limits too. Its light graph will show a jump at that point.
 
 The same page shows the room's light count now and its range over the last 24 hours. To adjust a room, note its count with the lights off, then with a lamp on, and set the limits between them.
 
